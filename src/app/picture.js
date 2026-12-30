@@ -27,11 +27,11 @@ export function fade(shown, dots, colours, rest) {
  * The size of the picture on the page: the largest one whose dots are all
  * equally large. `sharpness` is how many pixels of the display one pixel of the page has.
  */
-export function fitScreen(width, height, sharpness) {
-  const room = Math.min(width / WIDTH, height / HEIGHT);
+export function fitScreen(width, height, sharpness, [columns, rows] = [WIDTH, HEIGHT]) {
+  const room = Math.min(width / columns, height / rows);
   const pixels = Math.floor(room * sharpness); // of the display, for each dot
-  if (pixels === 0) return { width: WIDTH * room, height: HEIGHT * room };
-  return { width: WIDTH * pixels / sharpness, height: HEIGHT * pixels / sharpness };
+  if (pixels === 0) return { width: columns * room, height: rows * room };
+  return { width: columns * pixels / sharpness, height: rows * pixels / sharpness };
 }
 
 /** Draws dots without any fading. */
@@ -44,8 +44,8 @@ export function drawDots(canvas, dots, colours) {
 /** The picture of the running program. */
 export class Screen {
   constructor(canvas) {
-    this.context = canvas.getContext('2d');
-    this.image = this.context.createImageData(WIDTH, HEIGHT);
+    this.canvas = canvas;
+    this.image = canvas.getContext('2d').createImageData(WIDTH, HEIGHT);
     this.image.data.fill(255);
     this.shown = new Float32Array(WIDTH * HEIGHT * 3);
   }
@@ -58,6 +58,6 @@ export class Screen {
       data[at + 1] = shown[from + 1];
       data[at + 2] = shown[from + 2];
     }
-    this.context.putImageData(this.image, 0, 0);
+    this.canvas.getContext('2d').putImageData(this.image, 0, 0);
   }
 }

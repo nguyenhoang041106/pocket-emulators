@@ -19,13 +19,13 @@
   </header>
 
   <div id="home">
-    <h2>Programs that come with it</h2>
-    <div id="shelf" class="cards"></div>
     <div id="recent" hidden>
       <h2>Opened before</h2>
       <div id="recent-cards" class="cards"></div>
     </div>
-    <p class="quiet">Drop a CHIP-8 program anywhere on this page to play it, or write your own in the editor.</p>
+    <h2>Programs that come with it</h2>
+    <div id="shelf" class="cards"></div>
+    <p class="quiet">Drop a file of your own anywhere on this page to play it: a CHIP-8 program, or a Game Boy or Game Boy Color game (<b>.gb</b> or <b>.gbc</b>). You can also write CHIP-8 programs in the editor.</p>
   </div>
 
   <div id="player" hidden>
@@ -34,11 +34,12 @@
     <div id="below">
       <div id="transport">
         <button id="pause" type="button" title="Key P">Pause</button>
-        <button id="rewind" type="button" class="plain" title="Hold the Backspace key">Rewind</button>
+        <button id="rewind" type="button" class="plain" data-for="chip8" title="Hold the Backspace key">Rewind</button>
         <button id="fast" type="button" class="plain" title="Hold the G key">Fast</button>
         <button id="restart" type="button" class="plain">Restart</button>
       </div>
-      <div id="pad" role="group" aria-label="The sixteen keys"></div>
+      <div id="pad" role="group" aria-label="The sixteen keys" data-for="chip8"></div>
+      <div id="joypad" role="group" aria-label="The buttons of the Game Boy" data-for="game" hidden></div>
     </div>
   </div>
 
@@ -63,7 +64,8 @@
       <section>
         <h2 id="name"></h2>
         <p id="about" hidden></p>
-        <button id="to-editor" type="button" class="plain">Show it in the editor</button>
+        <p id="warnings" class="warning" hidden></p>
+        <button id="to-editor" type="button" class="plain" data-for="chip8">Show it in the editor</button>
       </section>
       <section>
         <h3>Saved moments</h3>
@@ -75,7 +77,27 @@
           <button id="save-file" type="button" class="plain">To a file</button>
         </div>
       </section>
-      <section>
+      <section data-for="game" hidden>
+        <h3>Save on the cartridge</h3>
+        <div id="battery-tools" class="row">
+          <button id="save-out" type="button" class="plain">To a file</button>
+          <button id="save-in" type="button" class="plain">From a file</button>
+        </div>
+        <p id="battery-about" class="quiet"></p>
+        <div id="model-part">
+          <h3><label for="model">Machine</label></h3>
+          <select id="model"></select>
+        </div>
+        <div id="shades-part">
+          <h3><label for="shades">Colours</label></h3>
+          <div class="pair"><select id="shades"></select><span id="shades-swatch" class="swatch" aria-hidden="true"><i></i><i></i><i></i><i></i></span></div>
+        </div>
+        <div id="tone-part">
+          <h3><label for="tone">Colours</label></h3>
+          <select id="tone"></select>
+        </div>
+      </section>
+      <section data-for="chip8">
         <h3><label for="machine">Machine</label></h3>
         <select id="machine"></select>
         <p id="machine-about" class="quiet"></p>
@@ -90,16 +112,18 @@
       </section>
     </div>
     <section id="looks">
+      <div data-for="chip8">
       <h3><label for="colours">Colours</label></h3>
-      <div class="pair"><select id="colours"></select><span id="swatch" aria-hidden="true"><i></i><i></i><i></i><i></i></span></div>
+      <div class="pair"><select id="colours"></select><span id="swatch" class="swatch" aria-hidden="true"><i></i><i></i><i></i><i></i></span></div>
       <label class="check"><input id="smooth" type="checkbox" checked> Soften flicker</label>
+      </div>
       <h3><label for="volume">Sound</label></h3>
       <div class="pair"><input id="volume" type="range" min="0" max="100" value="50"><button id="mute" type="button" class="plain" aria-pressed="false" title="Key M">Mute</button></div>
     </section>
   </div>
 
   <div id="debugger" role="tabpanel" aria-labelledby="tab-debugger" hidden>
-    <p id="debugger-empty">Start a program to look inside it.</p>
+    <p id="debugger-empty">The debugger works with CHIP-8 programs. Start one to look inside it.</p>
     <div id="debugger-tools" hidden>
       <div class="tools">
         <button id="step-back" type="button" class="plain" title="F9">Step back</button>

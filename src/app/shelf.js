@@ -1,39 +1,30 @@
-import { Chip8 } from '../chip8/chip8.js';
 import { $, make } from './page.js';
-import { drawDots } from './picture.js';
-
-const STILL = 200; // frames until the picture on a card
 
 /**
- * Fills a shelf with cards. A card is { name, about, rom, settings }. The picture
- * on it is the program itself after a few seconds, and it runs while the mouse or
- * the focus is there.
+ * Fills a shelf with cards. A card is { name, about, shape, preview }. `shape` is
+ * the size of its picture in dots, and `preview` draws the picture and may hand
+ * back a function that lets it go on. It goes on while the mouse or the focus is there.
  */
-export function fillShelf(shelf, cards, { colours, open, forget = null }) {
+export function fillShelf(shelf, cards, { open, forget = null }) {
   shelf.replaceChildren(...cards.map((card) => {
-    const canvas = make('canvas', { width: 128, height: 64 });
-    let machine;
-    const begin = () => {
-      machine = new Chip8(card.rom, card.settings);
-      for (let frame = 0; frame < STILL && !machine.stopped; frame++) machine.runFrame();
-      drawDots(canvas, machine.display, colours());
-    };
+    const [width, height] = card.shape, canvas = make('canvas', { width, height });
+    let goOn = null;
+    const begin = () => { goOn = card.preview(canvas); };
     begin();
     const button = make('button', { type: 'button', onclick: () => open(card) }, canvas, make('b', {}, card.name), make('span', {}, card.about));
     let moving = 0;
     const move = () => {
-      machine.runFrame();
-      drawDots(canvas, machine.display, colours());
+      goOn();
       moving = requestAnimationFrame(move);
     };
-    const start = () => { if (!moving && !stays()) moving = requestAnimationFrame(move); };
+    const start = () => { if (goOn && !moving && !stays()) moving = requestAnimationFrame(move); };
     const stop = () => { if (moving) { cancelAnimationFrame(moving); moving = 0; begin(); } };
     button.addEventListener('pointerenter', start);
     button.addEventListener('focus', start);
     button.addEventListener('pointerleave', stop);
     button.addEventListener('blur', stop);
     const box = make('div', { className: 'card' }, button);
-    if (forget) box.append(make('button', { type: 'button', className: 'plain forget', 'aria-label': `Forget ${card.name}`, title: 'Forget this program', onclick: () => forget(card) }, '✕'));
+    if (forget) box.append(make('button', { type: 'button', className: 'plain forget', 'aria-label': `Forget ${card.name}`, title: 'Take it from this list', onclick: () => forget(card) }, '✕'));
     return box;
   }));
 }

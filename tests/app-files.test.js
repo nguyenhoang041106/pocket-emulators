@@ -15,12 +15,13 @@ test('files are told apart by what is in them and by their ending', () => {
   for (const name of ['a.ch8', 'A.CH8', 'a.c8', 'a.sc8', 'a.xo8', 'a.rom', 'a.bin', 'a']) assert.equal(kindOf(name, rom), 'program', name);
   for (const name of ['a.asm', 'a.txt', 'a.s', 'a.c8s']) assert.equal(kindOf(name, text('cls\n')), 'source', name);
   assert.equal(kindOf('a.bin', pack('chip8', 'x', new Chip8(rom).save())), 'moment');
+  for (const name of ['a.gb', 'A.GBC', 'a.sgb', 'a.cgb']) assert.equal(kindOf(name, rom), 'game', name);
+  for (const name of ['a.sav', 'a.SRM']) assert.equal(kindOf(name, rom), 'save', name);
 });
 test('files that cannot be used say why', () => {
   assert.throws(() => kindOf('a.zip', bytes(0x50, 0x4b, 3, 4)), /unpack/i);
   assert.throws(() => kindOf('a.ch8', bytes(0x50, 0x4b, 3, 4)), /unpack/i);
-  assert.throws(() => kindOf('a.gb', bytes(1, 2)), /Game Boy/);
-  assert.throws(() => kindOf('a.gbc', bytes(1, 2)), /Game Boy/);
+  assert.throws(() => kindOf('a.gb', new Uint8Array(20_000_000)), /too large/);
   assert.throws(() => kindOf('a.8o', text(': main')), /Octo/);
   assert.throws(() => kindOf('a.ch8', bytes()), /empty/);
   assert.throws(() => kindOf('a.ch8', new Uint8Array(0x10000)), /too large/);

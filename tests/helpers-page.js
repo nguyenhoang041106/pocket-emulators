@@ -4,6 +4,7 @@ import { createCanvas } from '@napi-rs/canvas';
 import { IDBFactory } from 'fake-indexeddb';
 import { buildPage } from '../tools/build.mjs';
 import { assemble } from '../src/chip8/assembler.js';
+import { makeRom } from './helpers-cartridge.js';
 
 export const rom = (source) => assemble(source).bytes;
 /** Counts frames in V0 and shows them, and beeps while key 5 is held. */
@@ -25,6 +26,41 @@ beep:   LD   V4, 4
         LD   ST, V4
         RET`;
 
+/**
+ * A game that fills the screen with one shade. It is kept on the cartridge: A sets
+ * 3 and B sets 1. RIGHT shows 2 while it is held, and START runs into a byte that is
+ * no instruction.
+ */
+const SHADES = [
+  0x3e, 0x0a, 0xea, 0x00, 0x00, //       switch the RAM of the cartridge on
+  0x3e, 0x20, 0xe0, 0x00, 0xf0, 0x00, // loop: look at the directions
+  0x2f, 0xe6, 0x01, //                   RIGHT
+  0x28, 0x06,
+  0x3e, 0x02, 0xe0, 0x47, 0x18, 0xef, // held: shade 2, and loop
+  0xfa, 0x00, 0xa0, 0xe0, 0x47, //       else the shade on the cartridge
+  0x3e, 0x10, 0xe0, 0x00, 0xf0, 0x00, // look at the other buttons
+  0x2f, 0xe6, 0x0f, 0x28, 0xdf, //       none: loop
+  0x47, 0xcb, 0x58, 0x28, 0x01, 0xd3, // START: a byte that is no instruction
+  0xcb, 0x40, 0x3e, 0x03, 0x20, 0x06, // A: shade 3
+  0xcb, 0x48, 0x28, 0xcf, 0x3e, 0x01, // B: shade 1; SELECT: loop
+  0xea, 0x00, 0xa0, 0x18, 0xc8,
+];
+/** A game that is blue, and red while A is held, on a Color. */
+const COLOURS = [
+  0x3e, 0x10, 0xe0, 0x00, 0xf0, 0x00, 0x2f, 0xe6, 0x01, // loop: A
+  0x28, 0x05, 0x01, 0x1f, 0x00, 0x18, 0x03, //             held: red
+  0x01, 0x00, 0x7c, //                                     else blue
+  0x3e, 0x80, 0xe0, 0x68, 0x79, 0xe0, 0x69, 0x78, 0xe0, 0x69, 0x18, 0xe1, // the first colour, and loop
+];
+/** A game that plays one tone for the right ear only. */
+const TONE = [
+  0x3e, 0x01, 0xe0, 0x25, 0x3e, 0x80, 0xe0, 0x11, 0x3e, 0xf0, 0xe0, 0x12, 0x3e, 0x00, 0xe0, 0x13, 0x3e, 0x87, 0xe0, 0x14, 0x18, 0xfe,
+];
+const gameWith = (program, usual) => (more = {}) => makeRom({ ...usual, ...more, bytes: { 0x0100: [0x00, 0xc3, 0x50, 0x01], 0x0150: program, ...usual.bytes, ...more.bytes } });
+export const shades = gameWith(SHADES, { title: 'SHADES', type: 0x03, ramCode: 2 });
+export const colours = gameWith(COLOURS, { title: 'COLOURS', bytes: { 0x0143: 0x80 } }); // for both machines
+export const tone = gameWith(TONE, { title: 'TONE' });
+
 const html = buildPage();
 const windows = [];
 after(() => { for (const window of windows) window.close(); }); // or their timers keep the tests from ending
@@ -42,8 +78,8 @@ function fakeAudio(page) {
     constructor() { this.sampleRate = 48000; this.state = 'running'; this.destination = {}; page.audio = this; this.gains = []; this.heard = []; }
     get currentTime() { return page.now() / 1000; }
     createGain() { const node = { gain: { value: 1 }, connect() {} }; this.gains.push(node); return node; }
-    createBuffer(_, length, rate) { return { duration: length / rate, copyToChannel(samples) { this.samples = samples; } }; }
-    createBufferSource() { const { heard } = this; return { connect() {}, start(when) { heard.push({ when, samples: this.buffer.samples, duration: this.buffer.duration }); } }; }
+    createBuffer(ears, length, rate) { return { ears: [], duration: length / rate, copyToChannel(samples, ear) { if (ear >= ears || samples.length !== length) throw new Error('no such ear'); this.ears[ear] = samples; } }; }
+    createBufferSource() { const { heard } = this; return { connect() {}, start(when) { heard.push({ when, samples: this.buffer.ears[0], right: this.buffer.ears[1], duration: this.buffer.duration }); } }; }
     resume() {}
   };
 }
@@ -64,7 +100,8 @@ export async function openPage({ width = 1100, height = 600, browser = new IDBFa
     runScripts: 'dangerously', url: 'file:///C:/Users/x/pocket-emulators.html', virtualConsole,
     beforeParse(w) {
       w.HTMLCanvasElement.prototype.getContext = function () {
-        if (!surfaces.has(this)) surfaces.set(this, createCanvas(this.width, this.height));
+        const { width: columns, height: rows } = this, old = surfaces.get(this);
+        if (old?.width !== columns || old?.height !== rows) surfaces.set(this, createCanvas(columns, rows)); // a new size makes it empty
         return surfaces.get(this).getContext('2d');
       };
       w.HTMLElement.prototype.getBoundingClientRect = () => ({ left: 0, top: 0, width, height });
@@ -116,6 +153,8 @@ export async function openPage({ width = 1100, height = 600, browser = new IDBFa
       await settle();
       return event;
     },
+    /** The page is closed. */
+    leave: async () => { window.dispatchEvent(new window.Event('pagehide')); await settle(); },
     write: async (source) => { $('source').value = source; $('source').dispatchEvent(new window.Event('input')); await new Promise((done) => setTimeout(done, 300)); await settle(); },
     shown: (id) => { for (let e = $(id); e; e = e.parentElement) if (e.hidden) return false; return true; },
     text: (id) => (page.shown(id) ? $(id).textContent.replace(/\s+/g, ' ').trim() : ''),

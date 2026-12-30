@@ -5,16 +5,23 @@ export class FileError extends Error {}
 
 const LARGEST = 0x10000 - 0x200; // program
 const LONGEST = 1_000_000; // source text
+const LARGEST_GAME = 16 * 1024 * 1024; // twice as much as any cartridge can hold
 
-/** What a file is: a program, the source text of one, or a saved moment. */
+const GAMES = ['gb', 'gbc', 'cgb', 'sgb'], SAVES = ['sav', 'srm'], SOURCES = ['asm', 'txt', 's', 'c8s', 'src'];
+
+/** What a file is: a CHIP-8 program, the source text of one, a Game Boy game, the save of its cartridge, or a saved moment. */
 export function kindOf(name, bytes) {
   const ending = (/\.([^.]*)$/.exec(name)?.[1] ?? '').toLowerCase();
   if (isMoment(bytes)) return 'moment';
   if (ending === 'zip' || (bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 3 && bytes[3] === 4)) throw new FileError('This is a ZIP file. Please unpack it first, and open the file inside.');
-  if (['gb', 'gbc', 'sgb'].includes(ending)) throw new FileError('This is a Game Boy game. This version of the page only plays CHIP-8 programs.');
   if (ending === '8o') throw new FileError('This is source text for Octo, which has a language of its own. Export the program from Octo as .ch8, and open that.');
   if (bytes.length === 0) throw new FileError('This file is empty.');
-  const isSource = ['asm', 'txt', 's', 'c8s', 'src'].includes(ending);
+  if (GAMES.includes(ending)) {
+    if (bytes.length > LARGEST_GAME) throw new FileError('This file is too large for a Game Boy game.');
+    return 'game';
+  }
+  if (SAVES.includes(ending)) return 'save';
+  const isSource = SOURCES.includes(ending);
   if (bytes.length > (isSource ? LONGEST : LARGEST)) throw new FileError('This file is too large for a CHIP-8 program.');
   return isSource ? 'source' : 'program';
 }
