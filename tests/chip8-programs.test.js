@@ -115,7 +115,7 @@ test('Wall: a player who follows the ball takes down the whole wall, and the nex
   for (let i = 0; i < 60000 && get('pace') === 4; i++) { game.frames(1, follow()); least = Math.min(least, get('bricks')); }
   assert.equal(get('pace'), 3);
   assert.equal(least, 0);
-  game.frames(60, 0);
+  game.frames(120, 0);
   const stones = [...m.memory.subarray(game.place.get('wall'), game.place.get('wall') + 24)];
   assert.equal(stones.reduce((a, b) => a + b), get('bricks'));
 });
