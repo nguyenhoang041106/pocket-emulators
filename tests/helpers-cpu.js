@@ -16,6 +16,7 @@ export class FlatBus {
   acknowledge(bit) { this.memory[0xff0f] &= ~bit; }
   buttonHeld() { return this.button; }
   resetDivider() { this.trace.push('div'); }
+  switchSpeed() { return false; }
 }
 
 export const hex = (n, digits = 2) => n.toString(16).padStart(digits, '0');

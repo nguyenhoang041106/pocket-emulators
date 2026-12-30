@@ -143,7 +143,7 @@ try {
     const gameboy = new GameBoy(loadCartridge(rom)), { ppu } = gameboy.bus;
     while (ppu.frames < PICTURES) gameboy.step();
     const wrong = [];
-    for (let i = 0; i < 160 * 144; i++) if (ppu.screen[i] !== theirs[i]) wrong.push(i);
+    for (let i = 0; i < 160 * 144; i++) if ((ppu.screen[i] & 3) !== theirs[i]) wrong.push(i);
     if (wrong.length) different.push({ number, wrong, ours: ppu.screen, theirs, words, objects });
   }
 } finally {

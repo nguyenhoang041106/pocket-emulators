@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { saveBattery, loadBattery, BatteryError } from '../src/gameboy/cartridge/battery.js';
 import { GameBoy } from '../src/gameboy/gameboy.js';
-import { saveState, loadState } from '../src/gameboy/state.js';
 import { makeCartridge, send } from './helpers-cartridge.js';
 
 // What a game saves lies in the RAM of its cartridge, which a battery keeps. In a
@@ -86,7 +85,7 @@ test('it is known whether there is something new to keep', () => {
 
 test('a save state that is loaded changes the RAM, so there is something new to keep', () => {
   const gameboy = new GameBoy(plain());
-  loadState(gameboy, saveState(gameboy));
+  gameboy.load(gameboy.save());
   assert.equal(gameboy.cartridge.unsaved, true);
 });
 

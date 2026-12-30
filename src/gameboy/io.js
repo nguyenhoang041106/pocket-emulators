@@ -12,7 +12,7 @@ const TABLE = {
   0x06: [0x00, 0xff, 0x00],
   0x07: [0xf8, 0x07, 0xf8],
   0x0f: [0xe1, 0x1f, 0xe0], // waiting interrupts
-  0x10: [0x80, 0x7f, 0x80], // sound: kept so that games find what they wrote, but never heard
+  0x10: [0x80, 0x7f, 0x80], // sound
   0x11: [0xbf, 0xff, 0x3f],
   0x12: [0xf3, 0xff, 0x00],
   0x13: [0xff, 0xff, 0xff],
@@ -48,22 +48,56 @@ const TABLE = {
 };
 for (let i = 0x30; i < 0x40; i++) TABLE[i] = [0x00, 0xff, 0x00]; // the waveform of the sound
 
-const WRITABLE = new Uint8Array(0x80);
-const ALWAYS_ONE = new Uint8Array(0x80).fill(0xff); // as in the places without a register
-for (const [offset, [, writable, alwaysOne]] of Object.entries(TABLE)) {
-  WRITABLE[offset] = writable;
-  ALWAYS_ONE[offset] = alwaysOne;
+/** What is different on a Game Boy Color, and what only that has. */
+const COLOR_TABLE = {
+  ...TABLE,
+  0x02: [0x7f, 0x83, 0x7c], // the link cable has a second pace
+  0x04: [0x1e, 0x00, 0x00],
+  0x41: [0x81, 0x78, 0x80],
+  0x44: [0x90, 0x00, 0x00],
+  0x46: [0x00, 0xff, 0x00],
+  0x4d: [0x7e, 0x01, 0x7e], // speed
+  0x4f: [0xfe, 0x01, 0xfe], // bank of the memory of the screen
+  0x51: [0xff, 0xff, 0xff], // block copy: from, to, and how much
+  0x52: [0xff, 0xff, 0xff],
+  0x53: [0xff, 0xff, 0xff],
+  0x54: [0xff, 0xff, 0xff],
+  0x55: [0xff, 0x00, 0x00],
+  0x56: [0x3e, 0xc1, 0x3e], // infrared light: none comes
+  0x68: [0x40, 0xbf, 0x40], // colours: an index and what is there, for the background and the sprites
+  0x69: [0x00, 0x00, 0x00],
+  0x6a: [0x40, 0xbf, 0x40],
+  0x6b: [0x00, 0x00, 0x00],
+  0x6c: [0xfe, 0x00, 0xfe], // the order of the sprites, which only the start-up program can choose
+  0x70: [0xf8, 0x07, 0xf8], // bank of the memory for the game
+  0x72: [0x00, 0xff, 0x00], // no known use
+  0x73: [0x00, 0xff, 0x00],
+  0x74: [0x00, 0xff, 0x00],
+  0x75: [0x8f, 0x70, 0x8f],
+  0x76: [0x00, 0x00, 0x00], // how loud the four channels are at this very moment
+  0x77: [0x00, 0x00, 0x00],
+};
+
+/** The same table as three lists: the values at the start, the bits to write, and those that are always 1. */
+function lists(table) {
+  const [start, writable, alwaysOne] = [new Uint8Array(0x80), new Uint8Array(0x80), new Uint8Array(0x80).fill(0xff)]; // places without a register read as ff
+  for (const [offset, row] of Object.entries(table)) [start[offset], writable[offset], alwaysOne[offset]] = row;
+  return { start, writable, alwaysOne };
 }
+const FIRST = lists(TABLE), COLOR = lists(COLOR_TABLE);
 
 export class IoRegisters {
-  values = new Uint8Array(0x80);
+  constructor(isColor = false) {
+    const { start, writable, alwaysOne } = isColor ? COLOR : FIRST;
+    this.values = start.slice();
+    this.writable = writable;
+    this.alwaysOne = alwaysOne;
+  }
 
-  constructor() { for (const [offset, [start]] of Object.entries(TABLE)) this.values[offset] = start; }
-
-  read(offset) { return this.values[offset] | ALWAYS_ONE[offset]; }
+  read(offset) { return this.values[offset] | this.alwaysOne[offset]; }
 
   write(offset, value) {
-    const bits = WRITABLE[offset];
+    const bits = this.writable[offset];
     this.values[offset] = (value & bits) | (this.values[offset] & ~bits);
   }
 }

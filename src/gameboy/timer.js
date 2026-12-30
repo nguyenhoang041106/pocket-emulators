@@ -2,7 +2,7 @@ const DIV = 0x04, TIMA = 0x05, TMA = 0x06, TAC = 0x07;
 const REQUESTS = 0x0f; // the interrupts that wait, among the registers
 const TIMER_REQUEST = 0x04;
 
-const START = 0xabcc; // where the start-up program leaves the divider
+const START = 0xabcc, COLOR_START = 0x1ea0; // where the start-up program leaves the divider; the second is only roughly right
 const SPEEDS = [1 << 9, 1 << 3, 1 << 5, 1 << 7]; // the bit of the divider that each setting of TAC follows
 
 /**
@@ -12,12 +12,13 @@ const SPEEDS = [1 << 9, 1 << 3, 1 << 5, 1 << 7]; // the bit of the divider that 
  * is 1. That is why writing to the divider or to TAC can count as well.
  */
 export class Timer {
-  counter = START; // four steps in a machine cycle; the game sees the upper eight bits
+  counter; // four steps in a machine cycle; the game sees the upper eight bits
   overflowed = false; // the timer has just passed 255 and starts again in the next cycle
   restarted = false; // it has started again in this very cycle
 
-  constructor(registers) {
+  constructor(registers, isColor = false) {
     this.r = registers; // the bytes from ff00 on
+    this.counter = isColor ? COLOR_START : START;
   }
 
   /** One machine cycle passes. */

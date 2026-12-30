@@ -38,7 +38,6 @@ function findWarnings(file, header) {
   const warnings = [];
   if (!header.checksumRight) warnings.push('The checksum in the header is wrong, so a real Game Boy would not start this game. The file may be damaged.');
   if (file.length < header.romSize) warnings.push(`The file holds ${Math.floor(file.length / 1024)} KB, but the game should have ${header.romSize / 1024} KB. Part of it may be missing.`);
-  if (header.colorOnly) warnings.push('This game was made for the Game Boy Color only, so it may not run here.');
   return warnings;
 }
 

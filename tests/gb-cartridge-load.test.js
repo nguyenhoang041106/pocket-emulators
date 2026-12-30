@@ -8,7 +8,7 @@ test('the header says what is in the cartridge', () => {
   const header = readHeader(makeRom({ type: 0x10, banks: 128, ramCode: 3, title: 'MY OWN GAME' }));
   assert.deepEqual(header, {
     title: 'MY OWN GAME', type: 0x10, chip: 'MBC3', battery: true, clock: true, rumble: false,
-    romSize: 2 * 1024 * 1024, ramSize: 32 * 1024, colorOnly: false, checksumRight: true,
+    romSize: 2 * 1024 * 1024, ramSize: 32 * 1024, color: false, colorOnly: false, checksumRight: true,
   });
 });
 
@@ -58,7 +58,6 @@ test('what looks wrong but may still run gives a warning', () => {
   const checksum = makeCartridge({ bytes: { 0x014d: 0x00 } });
   assert.equal(checksum.header.checksumRight, false);
   assert.match(checksum.warnings.join(), /checksum/);
-  assert.match(makeCartridge({ bytes: { 0x0143: 0xc0 } }).warnings.join(), /Game Boy Color/);
   assert.match(makeCartridge({ type: 0x01, banks: 4, romCode: 2 }).warnings.join(), /64 KB.*128 KB/);
 });
 

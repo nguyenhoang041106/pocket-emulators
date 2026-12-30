@@ -11,6 +11,7 @@ export function readHeader(rom) {
     type, chip, battery, clock, rumble,
     romSize: rom[0x0148] <= 8 ? (32 * 1024) << rom[0x0148] : null,
     ramSize: chip === 'MBC2' ? 512 : (RAM_SIZES[rom[0x0149]] ?? 0) * 1024,
+    color: (color & 0x80) !== 0, // it knows the Game Boy Color
     colorOnly: (color & 0xc0) === 0xc0,
     checksumRight: checksum(rom) === rom[0x014d],
   };

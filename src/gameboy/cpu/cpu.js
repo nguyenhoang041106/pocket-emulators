@@ -1,6 +1,8 @@
 import { Registers } from './registers.js';
 import { INSTRUCTIONS } from './instructions.js';
 
+const SWITCH_PAUSE = 0x8000; // machine cycles that a change of the speed takes
+
 /**
  * The processor of the Game Boy, a Sharp SM83.
  *
@@ -9,7 +11,8 @@ import { INSTRUCTIONS } from './instructions.js';
  * `idle()` when the processor works on its own. So the bus is also the clock.
  * After STOP it calls `sleep()` instead. Besides, it asks the bus for
  * `interrupts()` and for `buttonHeld()`, and tells it to `acknowledge(bit)` an
- * interrupt and to `resetDivider()`; none of these takes any time.
+ * interrupt, to `resetDivider()` and to `switchSpeed()` if the game has asked for
+ * that; none of these takes any time.
  */
 export class Cpu {
   r = new Registers();
@@ -18,6 +21,7 @@ export class Cpu {
   imeSoon = false; // EI has run, and allows them only after the next instruction
   halted = false; // waiting after HALT
   stopped = false; // waiting after STOP
+  pause = 0; // cycles until HALT ends by itself, after a change of the speed
   repeats = false; // the next byte is read twice, a fault of the original after HALT
   locked = false; // hung up on a byte that is no instruction
 
@@ -41,7 +45,8 @@ export class Cpu {
   run() {
     const code = this.read(this.r.pc);
     const waiting = this.bus.interrupts() !== 0;
-    if (waiting) this.halted = false;
+    if (waiting) { this.halted = false; this.pause = 0; }
+    if (this.pause > 0 && --this.pause === 0) { this.halted = false; return; }
     if (this.halted) return;
     if (waiting && this.ime) { this.interrupt(); return; }
     this.advance();
@@ -74,8 +79,11 @@ export class Cpu {
     const waiting = this.bus.interrupts() !== 0;
     if (!waiting) this.next(); // a second byte that means nothing
     if (this.bus.buttonHeld()) { this.halted = !waiting; return; }
-    this.stopped = true;
     this.bus.resetDivider();
+    if (!this.bus.switchSpeed()) { this.stopped = true; return; }
+    if (waiting) return;
+    this.halted = true;
+    this.pause = SWITCH_PAUSE;
   }
 
   read(address) { this.cycles++; return this.bus.read(address); }

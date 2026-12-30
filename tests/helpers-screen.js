@@ -4,6 +4,8 @@ import { makeCartridge } from './helpers-cartridge.js';
 export const LCDC = 0xff40, STAT = 0xff41, SCY = 0xff42, SCX = 0xff43, LY = 0xff44, LYC = 0xff45;
 export const DMA = 0xff46, BGP = 0xff47, OBP0 = 0xff48, OBP1 = 0xff49, WY = 0xff4a, WX = 0xff4b;
 export const IF = 0xff0f;
+export const KEY1 = 0xff4d, VBK = 0xff4f, HDMA1 = 0xff51, HDMA5 = 0xff55, SVBK = 0xff70; // only on a Game Boy Color
+export const BCPS = 0xff68, BCPD = 0xff69, OCPS = 0xff6a, OCPD = 0xff6b;
 export const LINE = 114, FRAME = 154 * LINE; // machine cycles
 
 /** A machine with the screen off, so that everything can be set up, and plain shades. */
@@ -11,6 +13,19 @@ export function darkBus() {
   const bus = new Bus(makeCartridge());
   bus.poke(LCDC, 0x00);
   for (const palette of [BGP, OBP0, OBP1]) bus.poke(palette, 0xe4); // every colour shows as its own number
+  bus.poke(IF, 0);
+  return bus;
+}
+
+/** The same on a Game Boy Color. Each colour is a number: palette * 4 + colour, and 32 more for sprites. */
+export function darkColorBus(options) {
+  const bus = new Bus(makeCartridge(options), true);
+  bus.poke(LCDC, 0x00);
+  bus.poke(BCPS, 0x80);
+  bus.poke(OCPS, 0x80);
+  for (let i = 0; i < 32; i++) {
+    for (const [data, first] of [[BCPD, 0], [OCPD, 32]]) { bus.poke(data, first + i); bus.poke(data, 0); }
+  }
   bus.poke(IF, 0);
   return bus;
 }
@@ -34,7 +49,16 @@ export function picture(bus, lcdc = 0x91) {
   toLine(bus, 144);
   return lines(bus);
 }
-export const lines = (bus) => Array.from({ length: 144 }, (_, y) => bus.ppu.screen.subarray(y * 160, y * 160 + 160).join(''));
+export const lines = (bus) => Array.from({ length: 144 }, (_, y) => Array.from(bus.ppu.screen.subarray(y * 160, y * 160 + 160), (dot) => dot & 3).join(''));
+/** Lets the first whole picture be drawn, and hands back the raw values of its dots, line by line. */
+export function dots(bus, lcdc = 0x91) {
+  picture(bus, lcdc);
+  return Array.from({ length: 144 }, (_, y) => [...bus.ppu.screen.subarray(y * 160, y * 160 + 160)]);
+}
+export const setMap = (bus, address, tile, attributes) => {
+  bus.poke(VBK, 1); bus.poke(address, attributes);
+  bus.poke(VBK, 0); bus.poke(address, tile);
+};
 
 /** Stores a tile, given as eight rows of eight digits from 0 to 3, at its number from 0 to 383. */
 export function setTile(bus, number, rows) {
