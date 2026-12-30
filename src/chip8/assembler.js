@@ -152,7 +152,7 @@ const REGISTER = /^v([\da-f])$/i;
  *
  * Returns the bytes, all mistakes with their lines, the machine and the speed
  * that the text names, the level it needs, which line every place comes from,
- * and the names of the places.
+ * and the names of the places and the registers.
  */
 export function assemble(source) {
   const errors = [];
@@ -331,6 +331,8 @@ export function assemble(source) {
     attempt(item.line, () => bytes.set(item.write(view(item.scope, item.at)), item.at - START));
   }
   for (const [name, entry] of numbers) attempt(taken.get(name), () => entry.of(view(entry.scope, entry.here, [name])));
+  const named = new Map();
+  for (const [name, number] of registers) if (!named.has(number)) named.set(number, name.split('.').at(-1));
   errors.sort((a, b) => a.line - b.line);
-  return { bytes, errors, machine, speed, level: needed, lines, names };
+  return { bytes, errors, machine, speed, level: needed, lines, names, registers: named };
 }
