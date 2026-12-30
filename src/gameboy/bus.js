@@ -7,8 +7,8 @@ import { Ppu } from './ppu.js';
 import { Sound } from './sound.js';
 import { Timer } from './timer.js';
 
-const P1 = 0x00, SC = 0x02, DIV = 0x04, TAC = 0x07, REQUESTS = 0x0f, NR10 = 0x10, NR52 = 0x26, DMA = 0x46; // registers, from ff00 on
-const LCDC = 0x40, KEY1 = 0x4d, VBK = 0x4f, HDMA5 = 0x55, BCPS = 0x68, OCPD = 0x6b, SVBK = 0x70;
+const P1 = 0x00, SC = 0x02, DIV = 0x04, TAC = 0x07, REQUESTS = 0x0f, NR10 = 0x10, NR52 = 0x26, WAVE = 0x30, DMA = 0x46; // registers, from ff00 on
+const LCDC = 0x40, KEY1 = 0x4d, VBK = 0x4f, HDMA5 = 0x55, BCPS = 0x68, OCPD = 0x6b, SVBK = 0x70, PCM12 = 0x76, PCM34 = 0x77;
 const DMA_LENGTH = 160;
 
 /**
@@ -83,7 +83,7 @@ export class Bus {
     if (!this.isHalf) this.cartridge.clock?.tick();
     timer.tick();
     this.link.tick(timer.counter);
-    this.sound.tick(doubleSpeed ? timer.counter >> 1 : timer.counter);
+    this.sound.tick(doubleSpeed ? timer.counter >> 1 : timer.counter, doubleSpeed ? 2 : 4);
     if (this.dmaPlace < DMA_LENGTH || this.dmaWait > 0 || this.dmaBusy) this.copySprites();
     const { mode } = ppu;
     ppu.tick(doubleSpeed ? 2 : 4, this.dmaBusy);
@@ -154,7 +154,7 @@ export class Bus {
     if (address < 0xfe00) return this.wram[this.gamePlace(address)];
     if (address < 0xfea0) return this.oam[address & 0xff];
     if (address < 0xff00) return 0x00; // nothing is here
-    if (address < 0xff80) return this.io.read(address & 0x7f);
+    if (address < 0xff80) return this.readRegister(address & 0x7f);
     return address < 0xffff ? this.hram[address & 0x7f] : this.interruptsOn;
   }
 
@@ -173,7 +173,17 @@ export class Bus {
   /** From e000 on the memory for the game shows again. Its upper half can be one of several banks. */
   gamePlace(address) { return address & 0x1000 ? this.gameBank | (address & 0x0fff) : address & 0x0fff; }
 
+  readRegister(offset) {
+    const { sound } = this;
+    if (offset >= WAVE && offset < LCDC) offset = sound.wavePlace(offset);
+    else if (this.isColor && offset === PCM12) return sound.level(0) | (sound.level(1) << 4);
+    else if (this.isColor && offset === PCM34) return sound.level(2) | (sound.level(3) << 4);
+    return offset < 0 ? 0xff : this.io.read(offset);
+  }
+
   writeRegister(offset, value) {
+    if (offset >= WAVE && offset < LCDC) offset = this.sound.wavePlace(offset);
+    if (offset < 0) return;
     const old = this.io.values[offset];
     this.io.write(offset, value);
     if (offset === P1) this.buttons.update();

@@ -1,3 +1,5 @@
+const FADING = ['volume', 'fadeWait', 'fades']; // of three of the channels
+
 /**
  * What has to be kept of a machine to put it back into the same moment: for each
  * of its parts the single values and the memories. A field that not every
@@ -19,6 +21,10 @@ function partsOf({ cpu, bus, cartridge }) {
     timer: [timer, ['counter', 'overflowed', 'restarted']],
     link: [link, ['bitsLeft', 'wasHigh']],
     sound: [sound, ['step', 'wasHigh', 'leavesOut', 'slides', 'pitch', 'wait', 'wentDown'], ['left']],
+    square1: [sound.square1, [...FADING, 'wait', 'place']],
+    square2: [sound.square2, [...FADING, 'wait', 'place']],
+    wave: [sound.wave, ['wait', 'place', 'step', 'isFresh']],
+    noise: [sound.noise, [...FADING, 'wait', 'bits']],
     cartridge: [cartridge, ['romLow', 'romHigh', 'ramStart', 'ramOn', 'low', 'high', 'mode', 'shown', 'latchReady', 'bank'], ['ram']],
     ...(cartridge.clock && { clock: [cartridge.clock, ['seconds', 'minutes', 'hours', 'days', 'halted', 'overflowed', 'cycles'], ['latched']] }),
   };
@@ -41,5 +47,6 @@ export function setMoment(gameboy, moment) {
     for (const key of memories) part[key].set(moment[`${name}.${key}`]);
   }
   gameboy.bus.buttons.update();
+  gameboy.bus.sound.mix();
   gameboy.cartridge.unsaved = true;
 }

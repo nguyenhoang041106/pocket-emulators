@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { darkBus, pass } from './helpers-screen.js';
 import { hex } from './helpers-cpu.js';
 
-// Nothing is ever heard, but a game may ask at ff26 which of the four channels are still playing.
+// A game may ask at ff26 which of the four channels are still playing.
 
 const NR10 = 0xff10, NR11 = 0xff11, NR12 = 0xff12, NR13 = 0xff13, NR14 = 0xff14, NR50 = 0xff24, NR51 = 0xff25, NR52 = 0xff26;
 const DIV = 0xff04;

@@ -90,6 +90,15 @@ test('the clock of a cartridge is part of the state', () => {
   assert.notEqual(again.cartridge.clock, clock);
 });
 
+test('what the channels were playing is heard at once after loading', () => {
+  const first = run(start(), 100000), again = start();
+  first.bus.poke(0xff12, 0xf0);
+  while (first.bus.sound.level(0) !== 15) first.step();
+  loadState(again, saveState(first));
+  assert.equal(again.bus.sound.level(0), 15);
+  assert.equal(again.bus.sound.mixer.left, first.bus.sound.mixer.left);
+});
+
 test('waiting after HALT and STOP, and being hung up, are part of the state', () => {
   for (const name of ['halted', 'stopped', 'locked', 'repeats', 'ime', 'imeSoon']) {
     const first = start(), again = start();
@@ -193,13 +202,13 @@ test('every field of the machine is saved or known to need no saving', () => {
     bus: ['io', 'ppu', 'palettes', 'blocks', 'timer', 'buttons', 'link', 'sound', 'cartridge', 'processor', 'isColor'],
     io: ['writable', 'alwaysOne'], palettes: ['r'], blocks: ['r', 'bus'],
     ppu: ['vram', 'oam', 'r', 'palettes', 'isColor'],
-    timer: ['r'], link: ['r', 'isColor'], sound: ['r'],
+    timer: ['r'], link: ['r', 'isColor'], sound: ['r', 'isColor', 'channels', 'square1', 'square2', 'wave', 'noise', 'mixer'], square1: ['r', 'first'], square2: ['r', 'first'], wave: ['r'], noise: ['r'],
     cartridge: ['rom', 'header', 'warnings', 'id', 'unsaved', 'clock', 'lowBits', 'bankBits'],
   };
   for (const type of [0x00, 0x03, 0x06, 0x10, 0x1e]) {
     const gameboy = start({ type }), saved = Object.keys(gameboy.save());
     const { bus, cpu, cartridge } = gameboy;
-    const machine = { gameboy, cpu, registers: cpu.r, bus, io: bus.io, ppu: bus.ppu, palettes: bus.palettes, blocks: bus.blocks, timer: bus.timer, link: bus.link, sound: bus.sound, cartridge, ...(cartridge.clock && { clock: cartridge.clock }) };
+    const machine = { gameboy, cpu, registers: cpu.r, bus, io: bus.io, ppu: bus.ppu, palettes: bus.palettes, blocks: bus.blocks, timer: bus.timer, link: bus.link, sound: bus.sound, square1: bus.sound.square1, square2: bus.sound.square2, wave: bus.sound.wave, noise: bus.sound.noise, cartridge, ...(cartridge.clock && { clock: cartridge.clock }) };
     for (const [name, part] of Object.entries(machine)) {
       const own = saved.filter((key) => key.startsWith(`${name}.`)).map((key) => key.split('.')[1]);
       assert.deepEqual([...own, ...(fixed[name] ?? []).filter((key) => key in part)].sort(), Object.keys(part).sort(), `${name} with type ${type}`);
