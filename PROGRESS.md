@@ -10,7 +10,7 @@ The work is done in three batches. After each one it stops.
 - [x] Assembler, disassembler, and a guess at the machine
 - [x] Six programs of its own
 - [x] The page: shelf, player, debugger, editor, guide
-- [x] A second CHIP-8 to compare with, and tests of the built page
+- [x] A second CHIP-8 to compare with, and tests of the built page: 221 tests
 
 ## Batch 2: Game Boy and Game Boy Color (next)
 
