@@ -64,6 +64,7 @@ export function compare({ makeProgram, frames, what, length = 0x1000, isColor, s
 
   const partOf = (result) => (what === 'picture' ? result.picture : result.memory.subarray(0, length));
   const wrongPlaces = (a, b) => { const [one, two] = [partOf(a), partOf(b)], out = []; for (let i = 0; i < one.length; i++) if (one[i] !== two[i]) out.push(i); return out; };
+  if (what === 'memory') console.log(`bytes that are not 0: ${ours.reduce((sum, one) => sum + partOf(one).filter(Boolean).length, 0)}`);
   console.log(`${COUNT} programs, ${COUNT * partOf(ours[0]).length} ${what === 'picture' ? 'dots' : 'bytes'}`);
   let all = 0;
   for (const [name, theirs] of Object.entries(results)) {
@@ -72,7 +73,7 @@ export function compare({ makeProgram, frames, what, length = 0x1000, isColor, s
     all += different.length;
     console.log(`${name}: programs with a difference: ${different.length}`);
     for (const { number, i, words, wrong } of different.slice(0, Number(wanted))) {
-      if (show) { console.log(`  program ${number}: ${show(partOf(ours[i]), partOf(theirs[i]), wrong)}\n    ${words}`); continue; }
+      if (show) { console.log(`  program ${number}: ${show(partOf(ours[i]), partOf(theirs[i]), wrong, number)}${words && `\n    ${words}`}`); continue; }
       const width = what === 'picture' ? 160 : 16;
       console.log(`  program ${number}: ${wrong.length} differ, first ${wrong.slice(0, 6).map((at) => `${Math.floor(at / width)}:${at % width} ours ${hex(partOf(ours[i])[at])} theirs ${hex(partOf(theirs[i])[at])}`).join(', ')}\n    ${words}`);
     }

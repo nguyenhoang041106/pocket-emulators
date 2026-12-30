@@ -85,6 +85,21 @@ function waiting(blocks) {
 }
 const copied = (bus) => bus.vram.findLastIndex((byte) => byte !== 0) + 1;
 
+test('what comes while a line is drawn is lost, and the copy goes on all the same', () => {
+  const bus = darkColorBus();
+  fill(bus, 0xc100, 0x100);
+  aim(bus, 0xc100, 0x8800);
+  bus.poke(LCDC, 0x91);
+  toLine(bus, 3);
+  while (mode(bus) !== 3) bus.idle();
+  bus.write(HDMA5, 0x0f); // 128 cycles: the rest of the drawing, the break and some of the next line
+  const bytes = screenMemory(bus, 0x8800, 0x100), first = bytes.findIndex((byte) => byte !== 0), last = bytes.findLastIndex((byte) => byte !== 0);
+  assert.ok(first > 70 && first < 90, `the first is ${first}`);
+  assert.ok(last > first + 130 && last < 0xff, `the last is ${last}`);
+  assert.deepEqual(bytes.slice(first, last + 1), pattern(last + 1 - first, first));
+  assert.equal(bus.peek(HDMA5), 0xff);
+});
+
 test('a copy in the breaks moves 16 bytes after each line', () => {
   const bus = waiting(3);
   assert.equal(hex(bus.peek(HDMA5)), '02');

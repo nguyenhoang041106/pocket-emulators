@@ -58,7 +58,8 @@ export class BlockCopy {
   move() {
     const { bus, from, to } = this;
     const isOutOfReach = (from & 0xe000) === 0x8000 || from >= 0xfe00;
-    bus.vram[bus.screenBank | to] = isOutOfReach ? 0xff : bus.peek(from);
+    // While a line is drawn the memory cannot be reached, and the byte is lost.
+    if (bus.ppu.mode !== 3) bus.vram[bus.screenBank | to] = isOutOfReach ? 0xff : bus.peek(from);
     this.from = (from + 1) & 0xffff;
     this.to = (to + 1) & 0x1fff;
   }
