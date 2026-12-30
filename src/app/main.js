@@ -70,6 +70,7 @@ function use(next, isBack = false) {
   $('no-program').hidden = true;
   $('controls').hidden = false;
   for (const part of document.querySelectorAll('[data-for]')) part.hidden = part.dataset.for !== kind.name;
+  document.body.dataset.kind = kind.name;
   [$('screen').width, $('screen').height] = kind.shape;
   kind.show(session, isOther, isBack);
   showSlots();

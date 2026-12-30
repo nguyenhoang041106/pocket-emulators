@@ -26,7 +26,9 @@ export function createStore(browser) {
       database ??= await open();
       const transaction = database.transaction(PART, mode);
       const finished = new Promise((done, failed) => { transaction.oncomplete = done; transaction.onabort = failed; });
-      const [result] = await Promise.all([answer(action(transaction.objectStore(PART))), finished]);
+      const asked = answer(action(transaction.objectStore(PART)));
+      if (mode === 'readwrite') transaction.commit?.(); // at once, or it is lost when the page is closed right now
+      const [result] = await Promise.all([asked, finished]);
       return { result };
     } catch {
       database = null; // to be opened again next time

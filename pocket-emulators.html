@@ -200,6 +200,7 @@ kbd {
   #note { grid-area: auto; min-width: 0; max-width: none; margin: 0; }
   #home { margin: 0 -14px; padding: 4px 14px 14px; }
   #stage { height: min(50vw, 60vh); }
+  body[data-kind="game"] #stage { height: min(90vw, 60vh); }
   #editor { height: 80vh; }
 }
 @media (max-height: 640px) and (min-width: 901px) {
@@ -383,7 +384,7 @@ kbd {
       <dt><kbd>1</kbd> to <kbd>4</kbd></dt><dd>Choose a slot</dd>
       <dt><kbd>M</kbd></dt><dd>Sound off and on</dd>
     </dl>
-    <p>There are two ways to save, and they do not mix:</p>
+    <p>There are two ways to save:</p>
     <ul>
       <li><b>The save on the cartridge</b> is the one the game makes itself, in its own menu. The page keeps it for you. As a <b>.sav</b> file it can go to other emulators, and come back from them.</li>
       <li><b>A saved moment</b> is the whole machine at that instant, and works in any game. It holds the save on the cartridge as well, so loading an old moment brings the old save back. Undo is offered right after.</li>
@@ -6692,7 +6693,9 @@ function createStore(browser) {
       database ??= await open();
       const transaction = database.transaction(PART, mode);
       const finished = new Promise((done, failed) => { transaction.oncomplete = done; transaction.onabort = failed; });
-      const [result] = await Promise.all([answer(action(transaction.objectStore(PART))), finished]);
+      const asked = answer(action(transaction.objectStore(PART)));
+      if (mode === 'readwrite') transaction.commit?.(); // at once, or it is lost when the page is closed right now
+      const [result] = await Promise.all([asked, finished]);
       return { result };
     } catch {
       database = null; // to be opened again next time
@@ -6797,6 +6800,7 @@ function use(next, isBack = false) {
   $('no-program').hidden = true;
   $('controls').hidden = false;
   for (const part of document.querySelectorAll('[data-for]')) part.hidden = part.dataset.for !== kind.name;
+  document.body.dataset.kind = kind.name;
   [$('screen').width, $('screen').height] = kind.shape;
   kind.show(session, isOther, isBack);
   showSlots();

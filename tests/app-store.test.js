@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { IDBFactory, IDBObjectStore } from 'fake-indexeddb';
+import { IDBFactory, IDBTransaction } from 'fake-indexeddb';
 import { createStore } from '../src/app/store.js';
 
 const bytes = (...values) => new Uint8Array(values);
@@ -56,9 +56,8 @@ for (const [how, browser] of Object.entries(refused)) {
 test('when there is no room, it says so, keeps the new one for this visit, and recovers', async (t) => {
   const browser = new IDBFactory(), store = createStore(() => browser);
   await store.put('a', { when: 1 });
-  // A browser that has no room undoes the whole write.
-  const { put } = IDBObjectStore.prototype;
-  const full = t.mock.method(IDBObjectStore.prototype, 'put', function (...what) { put.apply(this, what); this.transaction.abort(); });
+  // A browser that has no room undoes the whole write when it is closed.
+  const full = t.mock.method(IDBTransaction.prototype, 'commit', function () { this.abort(); });
   await store.put('a', { when: 2 });
   assert.equal(store.lasting, false);
   assert.deepEqual(await store.get('a'), { when: 2 });
@@ -66,4 +65,21 @@ test('when there is no room, it says so, keeps the new one for this visit, and r
   await store.put('a', { when: 3 });
   assert.equal(store.lasting, true);
   assert.deepEqual(await createStore(() => browser).get('a'), { when: 3 });
+});
+
+test('a write is closed at once, so it is kept even if the page is closed right after', async (t) => {
+  const browser = new IDBFactory(), store = createStore(() => browser);
+  await store.get('a');
+  const { commit } = IDBTransaction.prototype, closed = [];
+  t.after(() => { IDBTransaction.prototype.commit = commit; });
+  IDBTransaction.prototype.commit = function () { closed.push(this.mode); commit.call(this); };
+  await store.put('a', { when: 1 });
+  await store.get('a');
+  await store.remove('a');
+  assert.deepEqual(closed, ['readwrite', 'readwrite']);
+  // An older browser closes it by itself, a little later.
+  IDBTransaction.prototype.commit = undefined;
+  await store.put('a', { when: 2 });
+  assert.equal(store.lasting, true);
+  assert.deepEqual(await createStore(() => browser).get('a'), { when: 2 });
 });

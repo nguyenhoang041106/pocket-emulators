@@ -192,6 +192,7 @@ kbd {
   #note { grid-area: auto; min-width: 0; max-width: none; margin: 0; }
   #home { margin: 0 -14px; padding: 4px 14px 14px; }
   #stage { height: min(50vw, 60vh); }
+  body[data-kind="game"] #stage { height: min(90vw, 60vh); }
   #editor { height: 80vh; }
 }
 @media (max-height: 640px) and (min-width: 901px) {
