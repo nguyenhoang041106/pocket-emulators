@@ -2,7 +2,8 @@ import { LARGE, LARGE_AT, SMALL, SMALL_AT } from './font.js';
 import { LEVELS, MACHINES } from './machines.js';
 
 export const START = 0x200; // where programs are loaded and begin
-export const WIDTH = 128, HEIGHT = 64;
+export const WIDTH = 128;
+export const HEIGHT = 64;
 const ALL_KEYS = 0xffff;
 
 /** What a moment consists of, besides the memories. */

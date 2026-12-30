@@ -1,3 +1,5 @@
+import { HEIGHT, WIDTH } from '../chip8/chip8.js';
+
 /** Sets of four colours: nothing, the first plane, the second, and both. */
 export const COLOURS = {
   Night: ['#0e1726', '#7cc6ff', '#ff9a3c', '#fff0c2'],
@@ -18,5 +20,44 @@ export function fade(shown, dots, colours, rest) {
     const value = dots[dot], colour = colours[value];
     const keep = value === 0 ? rest : 0;
     for (let i = 0; i < 3; i++) shown[at + i] = colour[i] + (shown[at + i] - colour[i]) * keep;
+  }
+}
+
+/**
+ * The size of the picture on the page: the largest one whose dots are all
+ * equally large. `sharpness` is how many pixels of the display one pixel of the page has.
+ */
+export function fitScreen(width, height, sharpness) {
+  const room = Math.min(width / WIDTH, height / HEIGHT);
+  const pixels = Math.floor(room * sharpness); // of the display, for each dot
+  if (pixels === 0) return { width: WIDTH * room, height: HEIGHT * room };
+  return { width: WIDTH * pixels / sharpness, height: HEIGHT * pixels / sharpness };
+}
+
+/** Draws dots without any fading. */
+export function drawDots(canvas, dots, colours) {
+  const context = canvas.getContext('2d'), image = context.createImageData(WIDTH, HEIGHT);
+  for (let dot = 0; dot < dots.length; dot++) image.data.set([...colours[dots[dot]], 255], dot * 4);
+  context.putImageData(image, 0, 0);
+}
+
+/** The picture of the running program. */
+export class Screen {
+  constructor(canvas) {
+    this.context = canvas.getContext('2d');
+    this.image = this.context.createImageData(WIDTH, HEIGHT);
+    this.image.data.fill(255);
+    this.shown = new Float32Array(WIDTH * HEIGHT * 3);
+  }
+  /** `rest` is how much of the light stays, see `fade`. */
+  show(dots, colours, rest) {
+    const { shown, image: { data } } = this;
+    fade(shown, dots, colours, rest);
+    for (let from = 0, at = 0; from < shown.length; from += 3, at += 4) {
+      data[at] = shown[from];
+      data[at + 1] = shown[from + 1];
+      data[at + 2] = shown[from + 2];
+    }
+    this.context.putImageData(this.image, 0, 0);
   }
 }

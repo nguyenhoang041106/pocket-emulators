@@ -14,4 +14,5 @@ export const LARGE = Uint8Array.from(rows(`
   183c6666c3c3ffffc3c3 fcfec3c3fefec3c3fefc 3c7ec3c0c0c0c0c37e3c f8fcc6c3c3c3c3c6fcf8 ffffc0c0fcfcc0c0ffff ffffc0c0fcfcc0c0c0c0
 `));
 
-export const SMALL_AT = 0x000, LARGE_AT = 0x050;
+export const SMALL_AT = 0x000;
+export const LARGE_AT = 0x050;

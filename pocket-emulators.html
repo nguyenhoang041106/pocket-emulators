@@ -1,0 +1,4145 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pocket emulators</title>
+<style>
+:root {
+  --ground: #11151e; --panel: #1a202c; --raised: #2a3242; --line: #3d475b;
+  --ink: #edf0f6; --quiet: #a7b1c4; --button: #ffb454; --button-ink: #231500; --warning: #ff9d8a; --focus: #7cc6ff;
+  --code: "Cascadia Mono", Consolas, "DejaVu Sans Mono", ui-monospace, monospace;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+h1, h2, h3, p, dl, dd, ul, pre { margin: 0; }
+[hidden] { display: none !important; }
+html, body { height: 100%; margin: 0; }
+body {
+  display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr) 348px;
+  background: var(--ground); color: var(--ink);
+  font: 15px/1.45 "Segoe UI", system-ui, -apple-system, "Noto Sans", sans-serif;
+}
+body[data-tab="debugger"] { grid-template-columns: minmax(0, 1fr) 468px; }
+body[data-tab="editor"] { grid-template-columns: minmax(0, 1fr) minmax(468px, 48vw); }
+body[data-tab="guide"] { grid-template-columns: minmax(0, 1fr) 468px; }
+
+button {
+  padding: 8px 14px; border: 0; border-radius: 6px; font: inherit; font-weight: 600; cursor: pointer;
+  background: var(--button); color: var(--button-ink);
+}
+button:hover:not(:disabled) { filter: brightness(1.12); }
+button:disabled { opacity: 0.45; cursor: default; }
+button.plain { background: var(--raised); color: var(--ink); font-weight: 400; }
+button.plain[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--quiet); }
+select, input:not([type="range"], [type="checkbox"]) {
+  width: 100%; padding: 7px 10px; border: 1px solid var(--line); border-radius: 6px; font: inherit; background: var(--ground); color: var(--ink);
+}
+input[type="range"] { width: 100%; accent-color: var(--button); }
+input[type="checkbox"] { width: 16px; height: 16px; margin: 0; accent-color: var(--button); }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+h2 { font-size: 20px; line-height: 1.25; font-weight: 650; overflow-wrap: anywhere; }
+h3 { font-size: 13px; font-weight: 600; color: var(--quiet); }
+.quiet { color: var(--quiet); font-size: 13px; }
+.warning { color: var(--warning); font-size: 13px; }
+.row { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; }
+.row button { padding: 8px 6px; }
+.pair { display: flex; align-items: center; gap: 10px; }
+.tools { display: flex; flex-wrap: wrap; gap: 6px; }
+.tools button, .pair button { padding: 5px 11px; white-space: nowrap; }
+
+/* The left side */
+main { min-width: 0; min-height: 0; display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); padding: 16px 24px; gap: 16px; }
+#top { display: flex; align-items: center; gap: 10px; }
+h1 { font-size: 16px; font-weight: 650; margin-right: auto; }
+#top button { padding: 5px 12px; }
+#home { overflow-y: auto; margin: 0 -24px; padding: 4px 24px 24px; }
+#home h2 { font-size: 16px; margin-bottom: 12px; }
+#recent { margin-top: 28px; }
+#home > .quiet { margin-top: 24px; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 16px; }
+.card { position: relative; }
+.card > button:first-child { display: flex; flex-direction: column; justify-content: flex-start; align-items: stretch; width: 100%; height: 100%; padding: 0 0 12px; overflow: hidden; background: var(--panel); color: var(--ink); text-align: left; font-weight: 400; }
+.card canvas { display: block; width: 100%; aspect-ratio: 2; image-rendering: pixelated; background: var(--raised); }
+.card b, .card span { display: block; padding: 0 14px; overflow-wrap: anywhere; }
+.card b { margin-top: 10px; font-weight: 650; }
+.card span { color: var(--quiet); font-size: 13px; }
+.card .forget { position: absolute; top: 8px; right: 8px; padding: 2px 9px; font-size: 13px; }
+#player { min-height: 0; display: grid; grid-template: minmax(0, 1fr) auto auto / minmax(0, 1fr); gap: 10px; }
+#stage { min-width: 0; min-height: 0; display: grid; place-content: center; overflow: hidden; }
+#screen { display: block; image-rendering: pixelated; border-radius: 3px; touch-action: none; }
+#screen:focus-visible { outline: 0; }
+#state { min-height: 22px; text-align: center; color: var(--quiet); }
+#state.warning { font-size: 15px; }
+#below { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 16px 44px; }
+#transport { display: grid; grid-template-columns: 116px 116px; gap: 8px; }
+#pad { display: grid; grid-template-columns: repeat(4, 64px); gap: 6px; }
+#pad button {
+  position: relative; height: 42px; padding: 0 0 0 10px; text-align: left; line-height: 1.1; background: var(--panel); color: var(--quiet);
+  font-weight: 400; font-size: 11px; touch-action: none; user-select: none;
+}
+#pad button b { display: block; font: 600 15px/1.1 var(--code); }
+#pad button i { position: absolute; top: 5px; right: 7px; font-style: normal; font-size: 11px; color: var(--quiet); }
+#pad button.used { background: var(--raised); color: var(--ink); }
+#pad button.held { background: var(--button); color: var(--button-ink); filter: none; }
+#pad button.held i { color: inherit; }
+#note { display: flex; justify-content: center; align-items: center; gap: 14px; padding: 8px 14px; border-radius: 6px; background: var(--panel); }
+#note button { padding: 4px 12px; }
+
+/* The right side */
+aside { min-width: 0; min-height: 0; display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); background: var(--panel); }
+#tabs { display: flex; padding: 10px 14px 0; border-bottom: 1px solid var(--line); }
+#tabs button { flex: 1; padding: 8px 4px 9px; border-radius: 6px 6px 0 0; background: none; color: var(--quiet); font-weight: 400; }
+#tabs button[aria-selected="true"] { color: var(--ink); font-weight: 600; box-shadow: inset 0 -2px var(--button); }
+#tabs button:focus-visible { outline-offset: -2px; }
+[role="tabpanel"] { min-height: 0; overflow-y: auto; padding: 18px 22px 24px; }
+section > * + *, #program > * + *, #controls > * + * { margin-top: 10px; }
+section + section, #controls + #looks, #no-program + #looks { margin-top: 26px !important; }
+section h3:not(:first-child) { margin-top: 18px; }
+#no-program p { margin-top: 6px; color: var(--quiet); }
+#slots { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+#slots button { padding: 3px 3px 2px; background: var(--ground); color: var(--quiet); font-size: 13px; line-height: 1.3; font-weight: 400; border: 1px solid transparent; }
+#slots canvas { display: block; width: 100%; aspect-ratio: 2; border-radius: 3px; image-rendering: pixelated; background: var(--raised); }
+#slots button[aria-pressed="true"] { border-color: var(--ink); color: var(--ink); }
+summary { cursor: pointer; color: var(--quiet); font-size: 13px; }
+#quirks { display: grid; gap: 8px; margin-top: 10px; }
+.check { display: flex; align-items: center; gap: 9px; font-size: 14px; }
+#swatch { display: flex; flex: none; border-radius: 4px; overflow: hidden; border: 1px solid var(--line); }
+#swatch i { width: 20px; height: 24px; }
+
+#debugger-empty { color: var(--quiet); }
+#debugger-tools { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+#registers { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px 14px; }
+#values { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px 14px; }
+.value { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--quiet); }
+.value span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.value b { font: 600 13px var(--code); color: var(--ink); padding: 4px 2px; }
+.value input:not([type="range"]) { width: 34px; padding: 2px 4px; font: 13px var(--code); text-align: center; border-color: transparent; }
+.value.wide input:not([type="range"]) { width: 48px; }
+.value input:enabled:hover { border-color: var(--line); }
+.value.new input, .value.new b { color: var(--button); }
+.pair h3 { margin-right: auto; }
+.pair input.hex:not([type="range"]) { width: 82px; padding: 4px 8px; font: 13px var(--code); }
+#listing { background: var(--ground); border-radius: 6px; padding: 6px 0; font: 13px/1.5 var(--code); overflow: hidden; }
+#listing .name { padding: 2px 12px 0 26px; color: var(--focus); }
+#listing button { display: grid; grid-template-columns: 14px 46px 82px 1fr; width: 100%; padding: 0 12px 0 8px; border-radius: 0; background: none; color: var(--ink); font: inherit; text-align: left; white-space: pre; }
+#listing button:hover { background: var(--raised); filter: none; }
+#listing button:focus-visible { outline-offset: -2px; }
+#listing span { color: var(--quiet); }
+#listing .unknown span:last-child { color: var(--quiet); }
+#listing button > span:last-child { color: inherit; }
+#listing .stop::before { content: "●"; color: var(--warning); }
+#listing button:not(.stop)::before { content: ""; }
+#listing .now { background: #4a3a1c; }
+#memory { display: flex; gap: 10px; align-items: flex-start; }
+#dump { flex: 1; min-width: 0; padding: 8px 10px; background: var(--ground); border-radius: 6px; font: 12px/1.5 var(--code); overflow-x: auto; }
+#dump i { font-style: normal; color: var(--quiet); }
+#dump b { color: var(--button); font-weight: 600; }
+#tile { width: 56px; height: 112px; image-rendering: pixelated; border-radius: 4px; background: var(--ground); flex: none; }
+
+#editor { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(120px, 1fr) auto auto; gap: 10px; }
+#paper { min-height: 0; overflow: auto; display: grid; grid-template-columns: auto minmax(0, 1fr); align-content: start; background: var(--ground); border-radius: 6px; font: 13px/20px var(--code); }
+#paper pre, #source { font: inherit; tab-size: 4; margin: 0; padding: 10px 12px; }
+#lines { position: sticky; left: 0; z-index: 1; min-width: 46px; text-align: right; color: var(--line); background: var(--ground); user-select: none; }
+#lines b { color: var(--warning); }
+#sheet { position: relative; min-width: max-content; }
+#colour { position: relative; min-height: 20px; white-space: pre; }
+#colour i { font-style: normal; }
+#colour .aside { color: #7f8ba3; }
+#colour .does { color: #ffb454; }
+#colour .place { color: #7cc6ff; }
+#colour .number { color: #c8e6a0; }
+#colour .register { color: #f4a6c8; }
+#colour .text, #colour .dots { color: #8fdcc4; }
+#source {
+  position: absolute; inset: 0; width: 100%; height: 100%; border: 0; outline: 0; resize: none; overflow: hidden; white-space: pre;
+  background: none; color: transparent; caret-color: var(--ink);
+}
+#source::selection { background: #3f587a; color: var(--ink); }
+#here { position: absolute; left: 0; right: 0; height: 20px; background: #4a3a1c; }
+#mistakes { padding: 0; list-style: none; max-height: 116px; overflow-y: auto; }
+#mistakes button { width: 100%; padding: 4px 8px; text-align: left; font-weight: 400; background: none; color: var(--warning); }
+
+#guide h2 { margin: 0 0 8px; }
+#guide h3 { font-size: 16px; color: var(--ink); margin: 26px 0 8px; }
+#guide p + p, #guide p + dl, #guide p + ul, #guide p + table, #guide table + p, #guide pre + p, #guide p + pre, #guide dl + p { margin-top: 12px; }
+#guide ul { padding-left: 20px; }
+#guide li + li { margin-top: 6px; }
+#guide dl { display: grid; grid-template-columns: auto 1fr; gap: 7px 16px; }
+#guide pre { padding: 10px 12px; border-radius: 6px; background: var(--ground); font: 13px/1.5 var(--code); overflow-x: auto; }
+#guide table { width: 100%; border-collapse: collapse; font-size: 14px; }
+#guide td { padding: 4px 10px 4px 0; vertical-align: top; border-top: 1px solid var(--raised); }
+#guide td:first-child, code { font: 13px/1.55 var(--code); white-space: nowrap; }
+kbd {
+  display: inline-block; min-width: 24px; padding: 1px 7px; text-align: center; font: inherit; font-size: 13px;
+  border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; background: var(--raised);
+}
+
+@media (max-width: 900px) {
+  html, body { height: auto; }
+  body, body[data-tab] { display: block; }
+  main { min-height: 0; padding: 14px; }
+  #home { margin: 0 -14px; padding: 4px 14px 14px; }
+  #stage { height: min(50vw, 60vh); }
+  #editor { height: 80vh; }
+}
+@media (max-height: 640px) and (min-width: 901px) {
+  #pad { grid-template-columns: repeat(8, 52px); }
+  #transport { grid-template-columns: repeat(4, auto); }
+}
+</style>
+</head>
+<body data-tab="program">
+<main>
+  <header id="top">
+    <h1>Pocket emulators</h1>
+    <button id="go-home" type="button" class="plain" hidden>All programs</button>
+    <button id="open" type="button" class="plain">Open a file</button>
+    <input id="file" type="file" hidden>
+  </header>
+
+  <div id="home">
+    <h2>Programs that come with it</h2>
+    <div id="shelf" class="cards"></div>
+    <div id="recent" hidden>
+      <h2>Opened before</h2>
+      <div id="recent-cards" class="cards"></div>
+    </div>
+    <p class="quiet">Drop a CHIP-8 program anywhere on this page to play it, or write your own in the editor.</p>
+  </div>
+
+  <div id="player" hidden>
+    <div id="stage"><canvas id="screen" width="128" height="64" tabindex="0" role="img" aria-label="The picture of the program"></canvas></div>
+    <p id="state" role="status"></p>
+    <div id="below">
+      <div id="transport">
+        <button id="pause" type="button" title="Key P">Pause</button>
+        <button id="rewind" type="button" class="plain" title="Hold the Backspace key">Rewind</button>
+        <button id="fast" type="button" class="plain" title="Hold the G key">Fast</button>
+        <button id="restart" type="button" class="plain">Restart</button>
+      </div>
+      <div id="pad" role="group" aria-label="The sixteen keys"></div>
+    </div>
+  </div>
+
+  <p id="note" role="status" hidden><span id="note-text"></span> <button id="undo" type="button" class="plain" hidden>Undo</button></p>
+</main>
+
+<aside>
+  <div id="tabs" role="tablist" aria-label="Side">
+    <button id="tab-program" type="button" role="tab" aria-controls="program" aria-selected="true">Program</button>
+    <button id="tab-debugger" type="button" role="tab" aria-controls="debugger" aria-selected="false">Debugger</button>
+    <button id="tab-editor" type="button" role="tab" aria-controls="editor" aria-selected="false">Editor</button>
+    <button id="tab-guide" type="button" role="tab" aria-controls="guide" aria-selected="false">Guide</button>
+  </div>
+
+  <div id="program" role="tabpanel" aria-labelledby="tab-program">
+    <p id="storage-note" class="warning" hidden>This browser does not keep anything for this page. Save what you need to a file before you close it.</p>
+    <div id="no-program">
+      <h2>No program is running</h2>
+      <p>Choose one on the left, open a file of your own, or write one in the editor.</p>
+    </div>
+    <div id="controls" hidden>
+      <section>
+        <h2 id="name"></h2>
+        <p id="about" hidden></p>
+        <button id="to-editor" type="button" class="plain">Show it in the editor</button>
+      </section>
+      <section>
+        <h3>Saved moments</h3>
+        <div id="slots" role="group" aria-label="Saved moments"></div>
+        <p id="slot-info" class="quiet"></p>
+        <div class="row">
+          <button id="save" type="button" title="Key K">Save</button>
+          <button id="load" type="button" title="Key L" disabled>Load</button>
+          <button id="save-file" type="button" class="plain">To a file</button>
+        </div>
+      </section>
+      <section>
+        <h3><label for="machine">Machine</label></h3>
+        <select id="machine"></select>
+        <p id="machine-about" class="quiet"></p>
+        <h3><label for="speed">Speed</label></h3>
+        <input id="speed" type="range" min="0" max="100" step="0.1">
+        <p id="speed-text" class="quiet"></p>
+        <details>
+          <summary>Details in which machines differ</summary>
+          <div id="quirks"></div>
+        </details>
+        <button id="usual" type="button" class="plain">Back to the usual settings</button>
+      </section>
+    </div>
+    <section id="looks">
+      <h3><label for="colours">Colours</label></h3>
+      <div class="pair"><select id="colours"></select><span id="swatch" aria-hidden="true"><i></i><i></i><i></i><i></i></span></div>
+      <label class="check"><input id="smooth" type="checkbox" checked> Soften flicker</label>
+      <h3><label for="volume">Sound</label></h3>
+      <div class="pair"><input id="volume" type="range" min="0" max="100" value="50"><button id="mute" type="button" class="plain" aria-pressed="false" title="Key M">Mute</button></div>
+    </section>
+  </div>
+
+  <div id="debugger" role="tabpanel" aria-labelledby="tab-debugger" hidden>
+    <p id="debugger-empty">Start a program to look inside it.</p>
+    <div id="debugger-tools" hidden>
+      <div class="tools">
+        <button id="step-back" type="button" class="plain" title="F9">Step back</button>
+        <button id="step" type="button" title="F10">Step</button>
+        <button id="step-over" type="button" class="plain" title="F8, a call counts as one step">Over</button>
+        <button id="step-out" type="button" class="plain" title="To the end of this subroutine">Out</button>
+        <button id="frame-back" type="button" class="plain" title="Key ,">Frame back</button>
+        <button id="frame-on" type="button" class="plain" title="Key .">Frame</button>
+        <button id="point-back" type="button" class="plain" title="To the last breakpoint before now">Back to breakpoint</button>
+      </div>
+      <div id="registers"></div>
+      <div id="values"></div>
+      <div class="pair">
+        <h3>Program</h3>
+        <button id="follow" type="button" class="plain" aria-pressed="true">Follow PC</button>
+        <input id="list-at" class="hex" size="6" spellcheck="false" aria-label="Show the program from this address" placeholder="Go to">
+      </div>
+      <div id="listing"></div>
+      <p class="quiet">Click a line to stop the program there. Click it again to take the breakpoint away.</p>
+      <div class="pair">
+        <h3>Memory</h3>
+        <button id="follow-i" type="button" class="plain" aria-pressed="true">Follow I</button>
+        <input id="memory-at" class="hex" size="6" spellcheck="false" aria-label="Show the memory from this address" placeholder="Go to">
+      </div>
+      <div id="memory"><pre id="dump"></pre><canvas id="tile" width="8" height="16" role="img" aria-label="The first 16 bytes as a picture"></canvas></div>
+    </div>
+  </div>
+
+  <div id="editor" role="tabpanel" aria-labelledby="tab-editor" hidden>
+    <div class="tools">
+      <button id="run" type="button" title="Ctrl and Enter">Run</button>
+      <button id="new-text" type="button" class="plain">New</button>
+      <button id="export-text" type="button" class="plain">Save the text</button>
+      <button id="export-program" type="button" class="plain">Save as .ch8</button>
+    </div>
+    <input id="title" aria-label="Name of the program" maxlength="60" spellcheck="false">
+    <div id="paper"><pre id="lines" aria-hidden="true"></pre><div id="sheet"><i id="here" hidden></i><pre id="colour" aria-hidden="true"></pre><textarea id="source" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off" aria-label="Source text"></textarea></div></div>
+    <p id="built" class="quiet" role="status"></p>
+    <ul id="mistakes"></ul>
+  </div>
+
+  <article id="guide" role="tabpanel" aria-labelledby="tab-guide" hidden>
+<h2>Guide</h2>
+    <p>CHIP-8 is a small machine from 1977 that never existed as a real chip. Programs for it still work because every computer can pretend to be one. This page does that. It works without the internet and sends nothing anywhere.</p>
+    <h3>Playing</h3>
+    <dl>
+      <dt><kbd>1</kbd> to <kbd>V</kbd></dt><dd>The sixteen keys, as they are shown under the picture. The bright ones are those that the program has asked for.</dd>
+      <dt><kbd>↑</kbd> <kbd>↓</kbd> <kbd>←</kbd> <kbd>→</kbd></dt><dd>The same as 5, 8, 7 and 9, which most games use to steer</dd>
+      <dt><kbd>Space</kbd></dt><dd>The same as 6</dd>
+      <dt><kbd>P</kbd></dt><dd>Pause, and go on</dd>
+      <dt><kbd>Backspace</kbd></dt><dd>Go back in time while you hold it, up to ten minutes</dd>
+      <dt><kbd>G</kbd></dt><dd>Eight times as fast while you hold it</dd>
+      <dt><kbd>K</kbd> <kbd>L</kbd></dt><dd>Save this moment in the chosen slot, and load it</dd>
+      <dt><kbd>M</kbd></dt><dd>Sound off and on</dd>
+    </dl>
+    <h3>Your own programs</h3>
+    <p>Open files that end in <b>.ch8</b>, <b>.c8</b>, <b>.sc8</b> or <b>.xo8</b>, or drop them on the page. There are four kinds of machine, and a file does not say which one it is for. The page guesses from the instructions in it. If a game looks wrong, runs too fast or does not react:</p>
+    <ul>
+      <li>change the speed first. A file never tells it, and no page can know.</li>
+      <li>try another machine. SUPER-CHIP and the original disagree about a few instructions.</li>
+      <li>as a last step, open the details under the speed and change them one at a time.</li>
+    </ul>
+    <p>The page remembers what you chose for each program.</p>
+    <h3>Looking inside</h3>
+    <dl>
+      <dt><kbd>F10</kbd></dt><dd>One instruction</dd>
+      <dt><kbd>F9</kbd></dt><dd>One instruction back</dd>
+      <dt><kbd>F8</kbd></dt><dd>One instruction, and a whole subroutine counts as one</dd>
+      <dt><kbd>.</kbd> <kbd>,</kbd></dt><dd>One frame on, and back. A frame is a 60th of a second.</dd>
+    </dl>
+    <p>Click a line of the program to stop there. You can also type a new value into a register while the program is paused. Going back works from there as well.</p>
+    <h3>Writing programs</h3>
+    <p>The editor reads one instruction for each line. Every program that comes with the page can be opened there and changed. A program from a file is turned back into text, but its names and comments are lost for good.</p>
+    <pre>speed = 3               ; a number with a name
+x     = V0              ; a register with a name
+
+start:   LD   x, 0      ; start: is a place
+.loop:   ADD  x, speed  ; .loop belongs to start
+         JP   .loop
+
+ball:    DB   %.##..... ; dots, 1 or 0 for each
+         DB   0x60, 'A', "text"</pre>
+    <table>
+      <tr><td>CLS</td><td>Clear the picture</td></tr>
+      <tr><td>LD Vx, 5<br>LD Vx, Vy</td><td>Put a value into a register</td></tr>
+      <tr><td>ADD Vx, 5</td><td>Add a number, without changing VF</td></tr>
+      <tr><td>ADD SUB SUBN</td><td>Vx + Vy, Vx − Vy and Vy − Vx. VF tells about the carry.</td></tr>
+      <tr><td>OR AND XOR</td><td>The bits of two registers together</td></tr>
+      <tr><td>SHR SHL</td><td>Move the bits by one. The bit that falls out goes to VF.</td></tr>
+      <tr><td>RND Vx, 7</td><td>A random number, here from 0 to 7</td></tr>
+      <tr><td>JP CALL RET</td><td>Jump, call a subroutine, and come back</td></tr>
+      <tr><td>SE SNE</td><td>Skip the next instruction if equal, or if not</td></tr>
+      <tr><td>SKP SKNP</td><td>Skip it if the key in Vx is held, or if not</td></tr>
+      <tr><td>LD Vx, K</td><td>Wait for a key</td></tr>
+      <tr><td>LD I, place</td><td>Where to read and write</td></tr>
+      <tr><td>ADD I, Vx</td><td>Move that on</td></tr>
+      <tr><td>DRW Vx, Vy, 5</td><td>Draw 5 rows from I. VF tells whether something was hit.</td></tr>
+      <tr><td>LD F, Vx</td><td>I to the picture of a digit</td></tr>
+      <tr><td>LD B, Vx</td><td>The three decimal digits of Vx to I</td></tr>
+      <tr><td>LD [I], Vx<br>LD Vx, [I]</td><td>V0 to Vx into the memory, and back</td></tr>
+      <tr><td>LD DT, Vx<br>LD Vx, DT</td><td>The timer. It loses 1 in every frame.</td></tr>
+      <tr><td>LD ST, Vx</td><td>Make a sound for that many frames</td></tr>
+    </table>
+    <p>For the SUPER-CHIP and the XO-CHIP:</p>
+    <table>
+      <tr><td>HIGH LOW</td><td>The large picture of 128 by 64, or the small one</td></tr>
+      <tr><td>SCD 4 SCL SCR</td><td>Move the picture down, left and right</td></tr>
+      <tr><td>DRW Vx, Vy, 0</td><td>Draw 16 by 16 dots</td></tr>
+      <tr><td>LD HF, Vx</td><td>I to the picture of a large digit</td></tr>
+      <tr><td>LD R, Vx<br>LD Vx, R</td><td>Registers that stay when the program ends, for a high score</td></tr>
+      <tr><td>EXIT</td><td>End the program</td></tr>
+      <tr><td>PLANE 3</td><td>XO-CHIP: draw into plane 1, 2, or 3 for both</td></tr>
+      <tr><td>SCU 4</td><td>XO-CHIP: move the picture up</td></tr>
+      <tr><td>SAVE V2-V5<br>LOAD V2-V5</td><td>XO-CHIP: some registers into the memory, and back</td></tr>
+      <tr><td>LD I, LONG x</td><td>XO-CHIP: a place anywhere in 64 KB</td></tr>
+      <tr><td>AUDIO<br>PITCH Vx</td><td>XO-CHIP: a sound of 128 bits, and how high it is</td></tr>
+    </table>
+    <p>These lines are for the editor and not for the machine:</p>
+    <table>
+      <tr><td>MACHINE chip8</td><td>Or superchip, hp48 or xochip</td></tr>
+      <tr><td>SPEED 30</td><td>Instructions in each frame</td></tr>
+      <tr><td>DB DW DS</td><td>Bytes, words of two bytes, and empty space</td></tr>
+      <tr><td>PIC ..1331..</td><td>A row of 8 or 16 dots in four colours, for XO-CHIP pictures in both planes</td></tr>
+      <tr><td>ORG ALIGN</td><td>Go on at a place, or at the next multiple</td></tr>
+    </table>
+    <h3>Where things are kept</h3>
+    <p>Saved moments, settings and the text in the editor stay in this browser on this computer. Clearing the browser's data deletes them, and some browsers lose them when this page is moved to another folder. Save what you care about to a file. Dropping that file on the page brings it back.</p>
+    <h3>Game Boy</h3>
+    <p>This version plays CHIP-8 only.</p>
+  </article>
+</aside>
+<script>
+'use strict';
+// src/chip8/font.js
+const module1 = (() => {
+/** The digits 0 to F, five rows each, at address 0. */
+const SMALL = Uint8Array.from([
+  0xf0, 0x90, 0x90, 0x90, 0xf0, 0x20, 0x60, 0x20, 0x20, 0x70, 0xf0, 0x10, 0xf0, 0x80, 0xf0, 0xf0, 0x10, 0xf0, 0x10, 0xf0,
+  0x90, 0x90, 0xf0, 0x10, 0x10, 0xf0, 0x80, 0xf0, 0x10, 0xf0, 0xf0, 0x80, 0xf0, 0x90, 0xf0, 0xf0, 0x10, 0x20, 0x40, 0x40,
+  0xf0, 0x90, 0xf0, 0x90, 0xf0, 0xf0, 0x90, 0xf0, 0x10, 0xf0, 0xf0, 0x90, 0xf0, 0x90, 0x90, 0xe0, 0x90, 0xe0, 0x90, 0xe0,
+  0xf0, 0x80, 0x80, 0x80, 0xf0, 0xe0, 0x90, 0x90, 0x90, 0xe0, 0xf0, 0x80, 0xf0, 0x80, 0xf0, 0xf0, 0x80, 0xf0, 0x80, 0x80,
+]);
+
+/** The large digits, ten rows each, right after the small ones. SUPER-CHIP has only 0 to 9. */
+const rows = (text) => text.trim().split(/\s+/).map((digit) => digit.match(/../g).map((byte) => parseInt(byte, 16))).flat();
+const LARGE = Uint8Array.from(rows(`
+  3c7ec3c3c3c3c3c37e3c 0c1c3c0c0c0c0c0c3f3f 3c7ec303060c1830ffff 7efe03033e3e0303fe7e 060e1e3666c6ffff0606
+  ffffc0c0fcfe0303fe7c 3e7ec0c0fcfec3c37e3c ffff03060c1830303030 3c7ec3c37e7ec3c37e3c 3c7ec3c37f3f03037e7c
+  183c6666c3c3ffffc3c3 fcfec3c3fefec3c3fefc 3c7ec3c0c0c0c0c37e3c f8fcc6c3c3c3c3c6fcf8 ffffc0c0fcfcc0c0ffff ffffc0c0fcfcc0c0c0c0
+`));
+
+const SMALL_AT = 0x000;
+const LARGE_AT = 0x050;
+return { SMALL, LARGE, SMALL_AT, LARGE_AT };
+})();
+
+// src/chip8/machines.js
+const module2 = (() => {
+/**
+ * The machines that CHIP-8 programs were written for. They share most of their
+ * instructions but disagree about details, and many programs depend on one side
+ * or the other. Each of these disagreements is a field here.
+ *
+ * Sources: the CHIP-8 research at chip-8.github.io and chip8kb.gulrak.net, the
+ * XO-CHIP specification, and the notes on the HP48 by the chip8-test-suite.
+ */
+const LEVELS = { chip8: 0, superchip: 1, xochip: 2 };
+
+const MACHINES = {
+  chip8: {
+    name: 'CHIP-8',
+    about: 'The original of 1977, on the COSMAC VIP',
+    level: LEVELS.chip8, memory: 0x1000, stack: 12, speed: 12, flags: 0,
+    quirks: { logicClearsFlag: true, shiftsInPlace: false, keepsIndex: false, jumpsByVx: false, wraps: false, waits: 'always' },
+  },
+  superchip: {
+    name: 'SUPER-CHIP',
+    about: 'Larger picture and scrolling, as most emulators and newer programs have it',
+    level: LEVELS.superchip, memory: 0x1000, stack: 16, speed: 30, flags: 8,
+    quirks: { logicClearsFlag: false, shiftsInPlace: true, keepsIndex: true, jumpsByVx: true, wraps: false, waits: 'never' },
+  },
+  hp48: {
+    name: 'SUPER-CHIP on the HP48',
+    about: 'Version 1.1 of 1991, with the oddities of the calculator',
+    level: LEVELS.superchip, memory: 0x1000, stack: 16, speed: 30, flags: 8, calculator: true,
+    quirks: { logicClearsFlag: false, shiftsInPlace: true, keepsIndex: true, jumpsByVx: true, wraps: false, waits: 'small' },
+  },
+  xochip: {
+    name: 'XO-CHIP',
+    about: 'Four colours, 64 KB of memory and sampled sound',
+    level: LEVELS.xochip, memory: 0x10000, stack: 16, speed: 200, flags: 16,
+    quirks: { logicClearsFlag: false, shiftsInPlace: false, keepsIndex: false, jumpsByVx: false, wraps: true, waits: 'never' },
+  },
+};
+
+/** What each quirk means, for the page. */
+const QUIRKS = {
+  logicClearsFlag: 'OR, AND and XOR set VF to 0',
+  shiftsInPlace: 'SHR and SHL work on Vx and ignore Vy',
+  keepsIndex: 'Saving and loading registers leaves I alone',
+  jumpsByVx: 'JP V0 adds the register named in the address',
+  wraps: 'Sprites come back in on the other side',
+};
+const WAITS = { always: 'Every sprite waits for the next frame', small: 'Only in the small picture', never: 'Sprites are drawn at once' };
+return { LEVELS, MACHINES, QUIRKS, WAITS };
+})();
+
+// src/chip8/chip8.js
+const module3 = (() => {
+const { LARGE, LARGE_AT, SMALL, SMALL_AT } = module1;
+const { LEVELS, MACHINES } = module2;
+
+const START = 0x200; // where programs are loaded and begin
+const WIDTH = 128;
+const HEIGHT = 64;
+const ALL_KEYS = 0xffff;
+
+/** What a moment consists of, besides the memories. */
+const VALUES = ['pc', 'i', 'sp', 'delay', 'sound', 'pitch', 'planes', 'hires', 'held', 'waiting', 'awaited', 'asked',
+  'drawReady', 'random', 'left', 'frame', 'time', 'problem', 'ended'];
+const MEMORIES = ['memory', 'v', 'stack', 'flags', 'pattern', 'display'];
+
+const hex = (value, digits = 4) => value.toString(16).toUpperCase().padStart(digits, '0');
+
+/**
+ * One of the CHIP-8 machines with a program in it.
+ *
+ * Time goes by in steps of one instruction, and `speed` steps make a frame of a
+ * 60th of a second. The keys and the speed are taken from `wish` when a frame
+ * begins and never in between. So the same program with the same wishes always
+ * does the same, down to the random numbers, which come from `seed`.
+ *
+ * The picture always has 128 by 64 dots. In the small size a program draws dots
+ * of two by two. A dot is 0 to 3: one bit for each of the two planes.
+ */
+class Chip8 {
+  constructor(rom, { machine = 'chip8', quirks = {}, speed, seed = 1, flags = [] } = {}) {
+    const kind = MACHINES[machine];
+    if (!rom.length) throw new Error('This program is empty.');
+    if (rom.length > kind.memory - START) {
+      throw new Error(`This program is too large for the ${kind.name}: it has ${rom.length} bytes, and there is room for ${kind.memory - START}.`);
+    }
+    this.machine = machine;
+    this.kind = kind;
+    this.quirks = { ...kind.quirks, ...quirks };
+    this.level = kind.level;
+    this.wish = { keys: 0, speed: speed ?? kind.speed };
+
+    this.memory = new Uint8Array(kind.memory);
+    this.memory.set(SMALL, SMALL_AT);
+    this.memory.set(LARGE, LARGE_AT);
+    this.memory.set(rom, START);
+    this.last = kind.memory - 1;
+    this.v = new Uint8Array(16);
+    this.stack = new Uint16Array(kind.stack);
+    this.flags = Uint8Array.from({ length: 16 }, (_, at) => flags[at] ?? 0); // registers that outlive the program
+    this.flagsChanged = false;
+    this.pattern = new Uint8Array(16).fill(0xf0);
+    this.display = new Uint8Array(WIDTH * HEIGHT);
+
+    this.pc = START;
+    this.i = 0;
+    this.sp = 0;
+    this.delay = 0;
+    this.sound = 0;
+    this.pitch = 64;
+    this.planes = 1;
+    this.hires = false;
+    this.held = 0; // the keys, one bit for each
+    this.waiting = false; // for a key
+    this.awaited = -1; // the key that has to be let go
+    this.asked = 0; // the keys the program has asked about so far
+    this.drawReady = false; // whether the wait for the picture is over
+    this.random = seed | 0 || 1;
+    this.left = 0; // steps until the frame ends
+    this.frame = 0;
+    this.time = 0; // steps since the start
+    this.problem = '';
+    this.ended = false;
+  }
+
+  get atFrameStart() { return this.left === 0; }
+  get stopped() { return this.ended || this.problem !== ''; }
+  /** The original was too slow to make a sound of length 1. */
+  get sounds() { return this.sound > (this.level === LEVELS.chip8 ? 1 : 0); }
+
+  /** Goes on to the end of the frame. */
+  runFrame() {
+    do this.step(); while (this.left > 0);
+  }
+
+  step() {
+    if (this.left === 0) this.beginFrame();
+    this.time += 1;
+    if (this.stopped || this.waiting) this.left = 1;
+    else this.execute();
+    this.left -= 1;
+    if (this.left === 0) this.frame += 1;
+  }
+
+  beginFrame() {
+    const { keys, speed } = this.wish;
+    const pressed = keys & ~this.held;
+    this.held = keys;
+    this.left = Math.max(1, speed);
+    if (this.delay > 0) this.delay -= 1;
+    if (this.sound > 0) this.sound -= 1;
+    if (!this.waiting) return;
+    if (this.awaited < 0) {
+      if (pressed) this.awaited = 31 - Math.clz32(pressed & -pressed);
+    } else if (!(keys >> this.awaited & 1)) {
+      this.v[this.memory[this.pc] & 15] = this.awaited;
+      this.waiting = false;
+      this.awaited = -1;
+      this.pc += 2;
+    }
+  }
+
+  stop(problem) {
+    this.problem = problem;
+    this.sound = 0;
+  }
+  word(at) { return this.memory[at & this.last] << 8 | this.memory[at + 1 & this.last]; }
+
+  execute() {
+    const { pc, v, quirks } = this;
+    if (pc >= this.last) { this.stop('The program ran past the end of the memory.'); return; }
+    const word = this.word(pc);
+    const x = word >> 8 & 15, y = word >> 4 & 15, n = word & 15, byte = word & 0xff, address = word & 0xfff;
+    this.pc = pc + 2;
+    let known = true;
+    switch (word >> 12) {
+      case 0x0: known = this.system(word); break;
+      case 0x1: this.pc = address; break;
+      case 0x2:
+        if (this.sp === this.stack.length) { this.pc = pc; this.stop(`Too many calls inside each other at ${hex(pc)}. The machine can remember ${this.stack.length}.`); return; }
+        this.stack[this.sp++] = this.pc;
+        this.pc = address;
+        break;
+      case 0x3: this.skipIf(v[x] === byte); break;
+      case 0x4: this.skipIf(v[x] !== byte); break;
+      case 0x5:
+        if (n === 0) this.skipIf(v[x] === v[y]);
+        else if (this.level === LEVELS.xochip && (n === 2 || n === 3)) this.range(x, y, n === 2);
+        else known = false;
+        break;
+      case 0x6: v[x] = byte; break;
+      case 0x7: v[x] += byte; break;
+      case 0x8: known = this.calculate(x, y, n); break;
+      case 0x9: if (n === 0) this.skipIf(v[x] !== v[y]); else known = false; break;
+      case 0xa: this.i = address; break;
+      case 0xb: this.pc = address + v[quirks.jumpsByVx ? x : 0]; break;
+      case 0xc: v[x] = this.nextRandom() & byte; break;
+      case 0xd: this.draw(v[x], v[y], n); break;
+      case 0xe: {
+        const key = v[x] & 15;
+        if (byte === 0x9e) this.skipIf((this.held >> key & 1) === 1);
+        else if (byte === 0xa1) this.skipIf((this.held >> key & 1) === 0);
+        else { known = false; break; }
+        this.asked |= 1 << key;
+        break;
+      }
+      default: known = this.other(x, byte);
+    }
+    if (known) return;
+    this.pc = pc;
+    const machineCode = word < 0x1000 && word > 0xff;
+    this.stop(machineCode ? `The program calls a routine in the machine code of the original computer: ${hex(word)} at ${hex(pc)}.`
+      : `Unknown instruction ${hex(word)} at ${hex(pc)}.`);
+  }
+
+  /** The instructions that begin with 0. */
+  system(word) {
+    if (word === 0x00e0) { this.clear(this.planes); return true; }
+    if (word === 0x00ee) {
+      if (this.sp === 0) { this.pc -= 2; this.stop(`Return without a call at ${hex(this.pc)}.`); return true; }
+      this.pc = this.stack[--this.sp];
+      return true;
+    }
+    if (this.level < LEVELS.superchip || word > 0xff) return false;
+    const size = this.hires || this.kind.calculator ? 1 : 2; // the calculator moves by half dots in the small picture
+    if (word >> 4 === 0xc) { this.scroll(0, (word & 15) * size); return true; }
+    if (word >> 4 === 0xd && this.level === LEVELS.xochip) { this.scroll(0, -(word & 15) * size); return true; }
+    switch (word) {
+      case 0xfb: this.scroll(4 * size, 0); return true;
+      case 0xfc: this.scroll(-4 * size, 0); return true;
+      case 0xfd: this.pc -= 2; this.ended = true; this.sound = 0; return true;
+      case 0xfe: case 0xff:
+        this.hires = word === 0xff;
+        if (!this.kind.calculator) this.clear(3);
+        return true;
+      default: return false;
+    }
+  }
+
+  calculate(x, y, n) {
+    const { v, quirks } = this, a = v[x], b = v[y];
+    const shifted = quirks.shiftsInPlace ? a : b;
+    let flag = -1;
+    switch (n) {
+      case 0x0: v[x] = b; break;
+      case 0x1: v[x] = a | b; break;
+      case 0x2: v[x] = a & b; break;
+      case 0x3: v[x] = a ^ b; break;
+      case 0x4: v[x] = a + b; flag = a + b > 255 ? 1 : 0; break;
+      case 0x5: v[x] = a - b; flag = a >= b ? 1 : 0; break;
+      case 0x6: v[x] = shifted >> 1; flag = shifted & 1; break;
+      case 0x7: v[x] = b - a; flag = b >= a ? 1 : 0; break;
+      case 0xe: v[x] = shifted << 1; flag = shifted >> 7; break;
+      default: return false;
+    }
+    if (n >= 1 && n <= 3 && quirks.logicClearsFlag) flag = 0;
+    if (flag >= 0) v[15] = flag;
+    return true;
+  }
+
+  /** The instructions that begin with F. */
+  other(x, byte) {
+    const { v } = this;
+    if (this.level === LEVELS.xochip) {
+      switch (byte) {
+        case 0x00:
+          if (x !== 0) return false;
+          this.i = this.word(this.pc);
+          this.pc += 2;
+          return true;
+        case 0x01: this.planes = x & 3; return true;
+        case 0x02: if (x !== 0) return false; for (let at = 0; at < 16; at++) this.pattern[at] = this.memory[this.i + at & this.last]; return true;
+        case 0x3a: this.pitch = v[x]; return true;
+        default:
+      }
+    }
+    if (this.level >= LEVELS.superchip) {
+      switch (byte) {
+        case 0x30: this.i = LARGE_AT + (v[x] & 15) * 10; return true;
+        case 0x75: if (x >= this.kind.flags) return false; this.flags.set(v.subarray(0, x + 1)); this.flagsChanged = true; return true;
+        case 0x85: if (x >= this.kind.flags) return false; v.set(this.flags.subarray(0, x + 1)); return true;
+        default:
+      }
+    }
+    switch (byte) {
+      case 0x07: v[x] = this.delay; return true;
+      case 0x0a:
+        this.pc -= 2;
+        this.waiting = true;
+        this.awaited = -1;
+        this.asked = ALL_KEYS;
+        this.left = 1;
+        return true;
+      case 0x15: this.delay = v[x]; return true;
+      case 0x18: this.sound = v[x]; return true;
+      case 0x1e: this.i = this.i + v[x] & 0xffff; return true;
+      case 0x29: this.i = SMALL_AT + (v[x] & 15) * 5; return true;
+      case 0x33:
+        this.memory[this.i & this.last] = v[x] / 100;
+        this.memory[this.i + 1 & this.last] = v[x] / 10 % 10;
+        this.memory[this.i + 2 & this.last] = v[x] % 10;
+        return true;
+      case 0x55: case 0x65:
+        this.range(0, x, byte === 0x55);
+        if (!this.quirks.keepsIndex) this.i = this.i + x + 1 & 0xffff;
+        return true;
+      default: return false;
+    }
+  }
+
+  /** Saves or loads the registers from one to another, in that order. */
+  range(from, to, saves) {
+    const step = from <= to ? 1 : -1;
+    for (let at = 0; at <= Math.abs(to - from); at++) {
+      const place = this.i + at & this.last;
+      if (saves) this.memory[place] = this.v[from + at * step];
+      else this.v[from + at * step] = this.memory[place];
+    }
+  }
+
+  skipIf(condition) {
+    if (condition) this.pc += this.level === LEVELS.xochip && this.word(this.pc) === 0xf000 ? 4 : 2;
+  }
+  nextRandom() {
+    let value = this.random;
+    value ^= value << 13; value ^= value >>> 17; value ^= value << 5;
+    this.random = value;
+    return value >>> 16 & 0xff;
+  }
+
+  draw(x, y, n) {
+    const { waits, wraps } = this.quirks;
+    if (!this.drawReady && (waits === 'always' || (waits === 'small' && !this.hires))) {
+      this.drawReady = true;
+      this.pc -= 2;
+      this.left = 1;
+      return;
+    }
+    this.drawReady = false;
+    const { display, memory } = this;
+    const size = this.hires ? 1 : 2, width = WIDTH / size, height = HEIGHT / size;
+    const large = n === 0 && this.level >= LEVELS.superchip;
+    const rows = large ? 16 : n;
+    const columns = large && (this.hires || !this.kind.calculator) ? 16 : 8;
+    let from = this.i, touched = 0, cut = 0;
+    x %= width;
+    y %= height;
+    for (let plane = 1; plane <= 2; plane++) {
+      if (!(this.planes & plane)) continue;
+      for (let row = 0; row < rows; row++) {
+        let bits = memory[from++ & this.last] << 8;
+        if (columns === 16) bits |= memory[from++ & this.last];
+        let atY = y + row;
+        if (atY >= height) { if (wraps) atY %= height; else { cut += 1; continue; } }
+        let hit = false;
+        for (let column = 0; column < columns; column++) {
+          if (!(bits >> 15 - column & 1)) continue;
+          let atX = x + column;
+          if (atX >= width) { if (wraps) atX %= width; else break; }
+          const at = (atY * WIDTH + atX) * size;
+          if (display[at] & plane) hit = true;
+          display[at] ^= plane;
+          if (size === 2) { display[at + 1] ^= plane; display[at + WIDTH] ^= plane; display[at + WIDTH + 1] ^= plane; }
+        }
+        if (hit) touched += 1;
+      }
+    }
+    this.v[15] = this.kind.calculator && this.hires ? touched + cut : touched ? 1 : 0;
+  }
+
+  clear(planes) {
+    const { display } = this;
+    for (let at = 0; at < display.length; at++) display[at] &= ~planes;
+  }
+  /** Moves the chosen planes by dots of the large picture. */
+  scroll(right, down) {
+    const { display, planes } = this, before = display.slice();
+    for (let y = 0; y < HEIGHT; y++) for (let x = 0; x < WIDTH; x++) {
+      const fromX = x - right, fromY = y - down;
+      const dot = fromX < 0 || fromX >= WIDTH || fromY < 0 || fromY >= HEIGHT ? 0 : before[fromY * WIDTH + fromX];
+      const at = y * WIDTH + x;
+      display[at] = display[at] & ~planes | dot & planes;
+    }
+  }
+
+  /** This moment, to be put back with `load`. */
+  save() {
+    const moment = {};
+    for (const key of VALUES) moment[key] = this[key];
+    for (const key of MEMORIES) moment[key] = this[key].slice();
+    return moment;
+  }
+  load(moment) {
+    for (const key of VALUES) this[key] = moment[key];
+    for (const key of MEMORIES) this[key].set(moment[key]);
+  }
+}
+return { START, WIDTH, HEIGHT, hex, Chip8 };
+})();
+
+// src/chip8/assembler.js
+const module4 = (() => {
+const { LEVELS, MACHINES } = module2;
+
+const START = 0x200;
+const { superchip: SUPER, xochip: XO } = LEVELS;
+
+/** A mistake in the source text. */
+class Mistake extends Error {}
+const fail = (message) => { throw new Mistake(message); };
+
+// What an operand can be: Vx, a word with a meaning, a range of registers, or something to work out.
+const r = { kind: 'register' }, range = { kind: 'range' }, long = { kind: 'long' };
+const number = (from, to) => ({ kind: 'number', from, to });
+const byte = number(-128, 255), nibble = number(0, 15), address = number(0, 0xfff);
+const word = (name) => ({ kind: 'word', name });
+
+/** Every way to write every instruction: the operands, the code for their values, and the first machine that has it. */
+const FORMS = {
+  CLS: [[[], () => 0x00e0]],
+  RET: [[[], () => 0x00ee]],
+  SYS: [[[address], (a) => a]],
+  SCD: [[[nibble], (n) => 0x00c0 | n, SUPER]],
+  SCU: [[[nibble], (n) => 0x00d0 | n, XO]],
+  SCR: [[[], () => 0x00fb, SUPER]],
+  SCL: [[[], () => 0x00fc, SUPER]],
+  EXIT: [[[], () => 0x00fd, SUPER]],
+  LOW: [[[], () => 0x00fe, SUPER]],
+  HIGH: [[[], () => 0x00ff, SUPER]],
+  JP: [
+    [[address], (a) => 0x1000 | a],
+    [[r, address], (x, a) => (x === 0 || x === a >> 8 ? 0xb000 | a : fail(`JP with V${x.toString(16).toUpperCase()} can only reach places that begin with 0x${x.toString(16).toUpperCase()}.`))],
+  ],
+  CALL: [[[address], (a) => 0x2000 | a]],
+  SE: [[[r, r], (x, y) => 0x5000 | x << 8 | y << 4], [[r, byte], (x, b) => 0x3000 | x << 8 | b & 255]],
+  SNE: [[[r, r], (x, y) => 0x9000 | x << 8 | y << 4], [[r, byte], (x, b) => 0x4000 | x << 8 | b & 255]],
+  SAVE: [[[range], ([x, y]) => 0x5002 | x << 8 | y << 4, XO]],
+  LOAD: [[[range], ([x, y]) => 0x5003 | x << 8 | y << 4, XO]],
+  LD: [
+    [[r, r], (x, y) => 0x8000 | x << 8 | y << 4],
+    [[word('I'), long], (_, a) => [0xf000, a], XO, 'LONG'],
+    [[word('I'), address], (_, a) => 0xa000 | a],
+    [[r, word('DT')], (x) => 0xf007 | x << 8],
+    [[r, word('K')], (x) => 0xf00a | x << 8],
+    [[word('DT'), r], (_, x) => 0xf015 | x << 8],
+    [[word('ST'), r], (_, x) => 0xf018 | x << 8],
+    [[word('F'), r], (_, x) => 0xf029 | x << 8],
+    [[word('HF'), r], (_, x) => 0xf030 | x << 8, SUPER, 'LD HF'],
+    [[word('B'), r], (_, x) => 0xf033 | x << 8],
+    [[word('[I]'), r], (_, x) => 0xf055 | x << 8],
+    [[r, word('[I]')], (x) => 0xf065 | x << 8],
+    [[word('R'), r], (_, x) => 0xf075 | x << 8, SUPER, 'LD R'],
+    [[r, word('R')], (x) => 0xf085 | x << 8, SUPER, 'LD R'],
+    [[r, byte], (x, b) => 0x6000 | x << 8 | b & 255],
+  ],
+  ADD: [[[word('I'), r], (_, x) => 0xf01e | x << 8], [[r, r], (x, y) => 0x8004 | x << 8 | y << 4], [[r, byte], (x, b) => 0x7000 | x << 8 | b & 255]],
+  ...Object.fromEntries(Object.entries({ OR: 1, AND: 2, XOR: 3, SUB: 5, SUBN: 7 }).map(([name, n]) => [name, [[[r, r], (x, y) => 0x8000 | x << 8 | y << 4 | n]]])),
+  ...Object.fromEntries(Object.entries({ SHR: 6, SHL: 14 }).map(([name, n]) => [name, [[[r, r], (x, y) => 0x8000 | x << 8 | y << 4 | n], [[r], (x) => 0x8000 | x << 8 | x << 4 | n]]])),
+  RND: [[[r, byte], (x, b) => 0xc000 | x << 8 | b & 255]],
+  DRW: [[[r, r, nibble], (x, y, n) => 0xd000 | x << 8 | y << 4 | n]],
+  SKP: [[[r], (x) => 0xe09e | x << 8]],
+  SKNP: [[[r], (x) => 0xe0a1 | x << 8]],
+  PLANE: [[[number(0, 3)], (n) => 0xf001 | n << 8, XO]],
+  AUDIO: [[[], () => 0xf002, XO]],
+  PITCH: [[[r], (x) => 0xf03a | x << 8, XO]],
+};
+const INSTRUCTIONS = Object.keys(FORMS);
+const DIRECTIVES = ['DB', 'DW', 'DS', 'PIC', 'ORG', 'ALIGN', 'MACHINE', 'SPEED'];
+const MEANINGS = new Set(['I', 'DT', 'ST', 'K', 'F', 'HF', 'B', 'R', 'LONG', 'HERE']);
+
+const TOKEN = /\s*(?:(;.*)|"((?:[^"\\]|\\.)*)"|'(\\?.)'|%([.#]+)|(0x[\da-f]+|\$[\da-f]+|#[\da-f]+|0b[01]+|\d+)(?!\w)|(\.?[a-z_][\w]*)|(\[\s*i\s*\])|(<<|>>|[-+*/&|^~(),:=]))/iy;
+
+function tokens(line) {
+  const found = [];
+  TOKEN.lastIndex = 0;
+  while (TOKEN.lastIndex < line.length) {
+    const from = TOKEN.lastIndex, match = TOKEN.exec(line);
+    if (!match) {
+      const rest = line.slice(from).trim();
+      if (!rest) break;
+      fail(rest[0] === '"' || rest[0] === "'" ? 'A quotation mark is missing.' : `${rest.split(/\s/)[0]} is not understood here.`);
+    }
+    const [, comment, text, letter, dots, digits, name, square, sign] = match;
+    if (comment !== undefined) break;
+    if (text !== undefined) found.push({ text: text.replace(/\\(.)/g, '$1') });
+    else if (letter !== undefined) found.push({ value: letter.at(-1).charCodeAt(0) });
+    else if (dots) found.push({ dots });
+    else if (digits) found.push({ value: Number(digits.replace(/^[$#]/, '0x')) });
+    else if (name) found.push({ name });
+    else found.push({ sign: square ? '[I]' : sign });
+  }
+  return found;
+}
+
+/** Splits a list of tokens at the commas that are not in brackets. */
+function split(list) {
+  if (!list.length) return [];
+  const parts = [[]];
+  let depth = 0;
+  for (const token of list) {
+    if (token.sign === '(') depth++;
+    if (token.sign === ')') depth--;
+    if (token.sign === ',' && depth === 0) parts.push([]); else parts.at(-1).push(token);
+  }
+  return parts;
+}
+
+const BINDS = [['|'], ['^'], ['&'], ['<<', '>>'], ['+', '-'], ['*', '/']];
+const WORK = {
+  '|': (a, b) => a | b, '^': (a, b) => a ^ b, '&': (a, b) => a & b, '<<': (a, b) => a << b, '>>': (a, b) => a >> b,
+  '+': (a, b) => a + b, '-': (a, b) => a - b, '*': (a, b) => a * b, '/': (a, b) => (b ? Math.trunc(a / b) : fail('This divides by zero.')),
+};
+/** Reads something to work out. Returns a function that does it once the names are known. */
+function expression(list) {
+  let at = 0;
+  const is = (sign) => list[at]?.sign === sign;
+  const expect = (sign) => { if (!is(sign)) fail(`A ${sign} is missing.`); at++; };
+  function single() {
+    const token = list[at++];
+    if (!token) fail('Something is missing at the end.');
+    if (token.value !== undefined) return () => token.value;
+    if (token.sign === '-') { const of = single(); return (names) => -of(names); }
+    if (token.sign === '~') { const of = single(); return (names) => ~of(names); }
+    if (token.sign === '(') { const of = level(0); expect(')'); return of; }
+    if (token.name === undefined) fail(`${token.sign ?? 'This'} is not understood here.`);
+    const part = token.name.toLowerCase();
+    if ((part === 'low' || part === 'high') && is('(')) {
+      at++;
+      const of = level(0);
+      expect(')');
+      return (names) => (part === 'low' ? of(names) & 255 : of(names) >> 8 & 255);
+    }
+    if (part === 'here') return (names) => names.here;
+    return (names) => names.find(token.name);
+  }
+  function level(depth) {
+    if (depth === BINDS.length) return single();
+    let left = level(depth + 1);
+    while (BINDS[depth].includes(list[at]?.sign)) {
+      const work = WORK[list[at++].sign], a = left, b = level(depth + 1);
+      left = (names) => work(a(names), b(names));
+    }
+    return left;
+  }
+  const result = level(0);
+  if (at < list.length) fail(`${list[at].name ?? list[at].sign ?? list[at].value ?? 'The end'} is not understood here.`);
+  return result;
+}
+
+const REGISTER = /^v([\da-f])$/i;
+
+/**
+ * Turns a source text into a program.
+ *
+ * Returns the bytes, all mistakes with their lines, the machine and the speed
+ * that the text names, the level it needs, which line every place comes from,
+ * and the names of the places and the registers.
+ */
+function assemble(source) {
+  const errors = [];
+  const numbers = new Map(); // name: { of, line, here } for "name = something"
+  const registers = new Map(); // name: register
+  const labels = new Map(); // name: place
+  const taken = new Map(); // name: line
+  const items = []; // { line, at, size, write }
+  let machine = null, speed = null, needed = 0;
+  let at = START, group = '', pictures = null;
+
+  const attempt = (line, action) => {
+    try { action(); } catch (error) {
+      if (!(error instanceof Mistake)) throw error;
+      errors.push({ line, message: error.message });
+    }
+  };
+  const full = (name, scope) => (name[0] === '.' ? scope + name : name);
+  /** What names stand for, seen from one line. */
+  const view = (scope, here, busy = [], early = false) => ({
+    here,
+    find(short) {
+      const name = full(short, scope);
+      if (labels.has(name)) return labels.get(name);
+      if (registers.has(name)) fail(`${name} is a register, and a number is needed here.`);
+      const entry = numbers.get(name);
+      if (!entry) return fail(early ? `${short} has to be known before this line.` : `There is nothing called ${short}.`);
+      if (busy.includes(name)) fail(`${name} is explained by itself.`);
+      return entry.of(view(entry.scope, entry.here, [...busy, name], early));
+    },
+  });
+  const now = () => view(group, at, [], true); // for what cannot wait until all names are known
+  const register = (name) => { const match = REGISTER.exec(name); return match ? parseInt(match[1], 16) : registers.get(full(name, group)); };
+
+  function take(short, line) {
+    const name = full(short, group);
+    if (REGISTER.test(name)) fail(`${name} is a register, so it cannot be the name of something else.`);
+    if (MEANINGS.has(name.toUpperCase())) fail(`${name} has a meaning of its own, so it cannot be a name.`);
+    if (taken.has(name)) fail(`${name} is already used in line ${taken.get(name)}.`);
+    if (name[0] === '.') fail(`${name} needs a name without a dot before it.`);
+    taken.set(name, line);
+    return name;
+  }
+  function operand(list) {
+    const [first, second, third] = list;
+    if (!first) fail('Something is missing between the commas.');
+    if (first.sign === '[I]' && !second) return { kind: 'word', name: '[I]' };
+    if (first.name !== undefined) {
+      const upper = first.name.toUpperCase(), from = register(first.name);
+      if (from !== undefined) {
+        if (!second) return { kind: 'register', value: from };
+        const to = second.sign === '-' && third?.name !== undefined && list.length === 3 ? register(third.name) : undefined;
+        if (to !== undefined) return { kind: 'range', value: [from, to] };
+      }
+      if (upper === 'LONG') return { kind: 'long', of: expression(list.slice(1)) };
+      if (!second && MEANINGS.has(upper) && upper !== 'HERE') return { kind: 'word', name: upper };
+    }
+    return { kind: 'number', of: expression(list) };
+  }
+  const value = ({ of }, from, to, names) => {
+    const result = of(names);
+    if (result >= from && result <= to) return result;
+    return fail(`${result} does not fit here. It has to be from ${from} to ${to}.${to === 0xfff ? ' Farther places need LD I, LONG on the XO-CHIP.' : ''}`);
+  };
+  const add = (line, size, write) => {
+    items.push({ line, at, size, write, scope: group });
+    at += size;
+    const room = MACHINES[machine ?? 'xochip'].memory;
+    if (at > room) { at -= size; items.pop(); fail(`The program is too large. There is room for ${room - START} bytes.`); }
+  };
+  const inWords = (value16) => [value16 >> 8 & 255, value16 & 255];
+
+  function instruction(name, list, line) {
+    const operands = split(list).map(operand);
+    const form = FORMS[name].find(([kinds]) => kinds.length === operands.length
+      && kinds.every((kind, i) => kind.kind === operands[i].kind && kind.name === operands[i].name));
+    if (!form) fail(`${name} cannot be written like this.`);
+    const [kinds, code, level = 0, called = name] = form;
+    if (machine && level > MACHINES[machine].level) fail(`${called} needs the ${level === XO ? '' : 'SUPER-CHIP or the '}XO-CHIP.`);
+    needed = Math.max(needed, level);
+    add(line, kinds.includes(long) ? 4 : 2, (names) => {
+      const values = operands.map((given, i) => (given.of ? value(given, kinds[i].from ?? 0, kinds[i].to ?? 0xffff, names) : given.value));
+      return [code(...values)].flat().flatMap(inWords);
+    });
+  }
+
+  const DATA = {
+    DB: (list, line) => {
+      if (!list.length) fail('DB needs something to put here.');
+      const parts = split(list).map((part) => {
+        const [{ text, dots } = fail('Something is missing between the commas.')] = part;
+        if (part.length === 1 && text !== undefined) return { size: text.length, write: () => [...text].map((letter) => letter.charCodeAt(0) & 255) };
+        if (part.length === 1 && dots) {
+          if (dots.length % 8) fail(`A row of a picture needs 8 or 16 dots, and this one has ${dots.length}.`);
+          return { size: dots.length / 8, write: () => dots.match(/.{8}/g).map((row) => parseInt(row.replaceAll('.', '0').replaceAll('#', '1'), 2)) };
+        }
+        const of = expression(part);
+        return { size: 1, write: (names) => [value({ of }, -128, 255, names) & 255] };
+      });
+      add(line, parts.reduce((sum, { size }) => sum + size, 0), (names) => parts.flatMap(({ write }) => write(names)));
+    },
+    DW: (list, line) => {
+      if (!list.length) fail('DW needs something to put here.');
+      const parts = split(list).map((part) => ({ of: expression(part) }));
+      add(line, parts.length * 2, (names) => parts.flatMap((part) => inWords(value(part, -32768, 65535, names))));
+    },
+    DS: (list, line) => {
+      const [length, fill] = split(list).map((part) => ({ of: expression(part) }));
+      if (!length) fail('DS needs a number of bytes.');
+      const size = value(length, 0, 65536, now());
+      add(line, size, (names) => new Array(size).fill(fill ? value(fill, -128, 255, names) & 255 : 0));
+    },
+    ORG: (list, line) => {
+      const goal = expression(list)(now());
+      if (goal < at) fail(`ORG cannot go back: the program is already at ${at}.`);
+      const size = goal - at;
+      add(line, size, () => new Array(size).fill(0));
+    },
+    ALIGN: (list, line) => {
+      const step = value({ of: expression(list) }, 1, 4096, now());
+      const size = (step - at % step) % step;
+      add(line, size, () => new Array(size).fill(0));
+    },
+    MACHINE: ([given, more], line) => {
+      const name = given?.name?.toLowerCase();
+      if (more || !Object.hasOwn(MACHINES, name ?? '')) fail(`MACHINE needs chip8, superchip, hp48 or xochip.`);
+      machine = name;
+    },
+    SPEED: (list) => { speed = value({ of: expression(list) }, 1, 20000, now()); },
+  };
+
+  /** Rows of a picture in four colours. All rows of the first plane come first, as DRW wants them. */
+  function picture(rows, line) {
+    if (rows.length % 8) fail(`A row of a picture needs 8 or 16 dots, and this one has ${rows.length}.`);
+    if (pictures && pictures.at === at) { pictures.rows.push(rows); pictures.item.size += rows.length / 4; at += rows.length / 4; return; }
+    const all = [rows];
+    add(line, rows.length / 4, () => [1, 2].flatMap((plane) => all.flatMap((row) => row.match(/.{8}/g).map((part) => (
+      [...part].reduce((sum, dot) => sum * 2 + (Number(dot === '.' ? 0 : dot) & plane ? 1 : 0), 0))))));
+    pictures = { rows: all, item: items.at(-1), at };
+  }
+
+  source.split(/\r?\n/).forEach((text, index) => attempt(index + 1, () => {
+    const line = index + 1;
+    const drawn = /^\s*(?:(\.?\w+)\s*:)?\s*pic\s+([.0-3]+)\s*(?:;.*)?$/i.exec(text);
+    let list = drawn ? (drawn[1] ? [{ name: drawn[1] }, { sign: ':' }] : []) : tokens(text);
+    if (!list.length && !drawn) return;
+    if (list[1]?.sign === ':' && list[0].name !== undefined) {
+      const name = take(list[0].name, line);
+      labels.set(name, at);
+      if (list[0].name[0] !== '.') group = name;
+      pictures = null;
+      list = list.slice(2);
+    }
+    if (drawn) { if (pictures) pictures.at = at; picture(drawn[2], line); return; }
+    pictures = null;
+    if (!list.length) return;
+    const [first, ...rest] = list;
+    if (first.name === undefined) fail('A line begins with a name or an instruction.');
+    if (rest[0]?.sign === '=') {
+      const name = take(first.name, line);
+      const same = rest.length === 2 && rest[1].name !== undefined ? register(rest[1].name) : undefined;
+      if (same !== undefined) registers.set(name, same);
+      else numbers.set(name, { of: expression(rest.slice(1)), here: at, scope: group });
+      return;
+    }
+    const name = first.name.toUpperCase();
+    if (Object.hasOwn(FORMS, name)) instruction(name, rest, line);
+    else if (Object.hasOwn(DATA, name)) DATA[name](rest, line);
+    else fail(name === 'PIC' ? 'PIC needs a row of dots and the numbers 1 to 3.' : `${first.name} is not an instruction.`);
+  }));
+
+  const bytes = new Uint8Array(at - START), lines = new Map(), names = new Map();
+  for (const [name, place] of labels) if (!names.has(place)) names.set(place, name);
+  for (const item of items) {
+    if (item.size) lines.set(item.at, item.line);
+    attempt(item.line, () => bytes.set(item.write(view(item.scope, item.at)), item.at - START));
+  }
+  for (const [name, entry] of numbers) attempt(taken.get(name), () => entry.of(view(entry.scope, entry.here, [name])));
+  const named = new Map();
+  for (const [name, number] of registers) if (!named.has(number)) named.set(number, name.split('.').at(-1));
+  errors.sort((a, b) => a.line - b.line);
+  return { bytes, errors, machine, speed, level: needed, lines, names, registers: named };
+}
+return { INSTRUCTIONS, DIRECTIVES, assemble };
+})();
+
+// src/chip8/walk.js
+const module5 = (() => {
+const { LEVELS } = module2;
+
+const START = 0x200;
+
+/**
+ * Follows a program from its start through jumps, calls and skips. Returns the
+ * places of all instructions it can reach, as far as that can be known without
+ * running it, and what the instructions point at.
+ */
+function walk(rom, level) {
+  const end = START + rom.length;
+  const word = (at) => rom[at - START] << 8 | (rom[at + 1 - START] ?? 0);
+  const reached = new Map(); // place: length
+  const jumps = new Set(), calls = new Set(), data = new Set();
+  const open = [START];
+  while (open.length) {
+    const at = open.pop();
+    if (reached.has(at) || at < START || at + 1 >= end) continue;
+    const op = word(at), kind = op >> 12, address = op & 0xfff;
+    const long = op === 0xf000 && level === LEVELS.xochip;
+    if (op === 0 || (kind === 0 && op > 0xff)) continue; // no program goes through here
+    reached.set(at, long ? 4 : 2);
+    const next = at + (long ? 4 : 2);
+    if (kind === 1 || kind === 0xb) { jumps.add(address); open.push(address); continue; }
+    if (op === 0x00ee || op === 0x00fd) continue;
+    if (kind === 2) { calls.add(address); open.push(address); }
+    if (kind === 0xa) data.add(address);
+    if (long) data.add(word(at + 2));
+    const skips = kind === 3 || kind === 4 || (kind === 5 && (op & 15) === 0) || kind === 9 || kind === 0xe;
+    if (skips) open.push(next + (word(next) === 0xf000 && level === LEVELS.xochip ? 4 : 2));
+    open.push(next);
+  }
+  return { reached, jumps, calls, data, word };
+}
+return { walk };
+})();
+
+// src/chip8/detect.js
+const module6 = (() => {
+const { LEVELS, MACHINES } = module2;
+const { walk } = module5;
+
+/** The first level that knows an instruction, as far as it tells anything. */
+function levelOf(op) {
+  const high = op >> 12, low = op & 0xff;
+  if (op === 0xf000 || op === 0xf002 || (high === 5 && ((op & 15) === 2 || (op & 15) === 3)) || (high === 15 && (low === 0x01 || low === 0x3a)) || op >> 4 === 0x00d) return LEVELS.xochip;
+  if (op >> 4 === 0x00c || (op >= 0x00fb && op <= 0x00ff) || (high === 13 && (op & 15) === 0) || (high === 15 && (low === 0x30 || low === 0x75 || low === 0x85))) return LEVELS.superchip;
+  return LEVELS.chip8;
+}
+
+/** The machine a program was most likely written for. */
+function guessMachine(rom, name = '') {
+  if (/\.xo8$/i.test(name) || rom.length > MACHINES.chip8.memory - 0x200) return 'xochip';
+  const { reached, word } = walk(rom, LEVELS.xochip);
+  const level = Math.max(/\.sc8$/i.test(name) ? 1 : 0, ...[...reached.keys()].map((at) => levelOf(word(at))));
+  return ['chip8', 'superchip', 'xochip'][level];
+}
+return { guessMachine };
+})();
+
+// src/chip8/disassembler.js
+const module7 = (() => {
+const { LEVELS } = module2;
+const { hex } = module3;
+const { walk } = module5;
+
+const START = 0x200;
+const v = (n) => `V${n.toString(16).toUpperCase()}`;
+const number = (value) => (value < 10 ? String(value) : `0x${hex(value, 2)}`);
+
+/**
+ * One instruction in the words the assembler reads, and its length in bytes.
+ * What the machine does not know is shown as data. `names` has the names of places.
+ */
+function describe(memory, at, level, names = new Map()) {
+  const word = (from) => memory[from % memory.length] << 8 | memory[(from + 1) % memory.length];
+  const op = word(at);
+  const x = v(op >> 8 & 15), y = v(op >> 4 & 15), n = op & 15, byte = op & 0xff;
+  const place = (address) => names.get(address) ?? `0x${hex(address, 3)}`;
+  const supers = level >= LEVELS.superchip, xo = level >= LEVELS.xochip;
+
+  function text() {
+    switch (op >> 12) {
+      case 0x0:
+        if (op === 0x00e0) return 'CLS';
+        if (op === 0x00ee) return 'RET';
+        if (op > 0xff) return `SYS ${place(op)}`;
+        if (supers && op >> 4 === 0xc) return `SCD ${n}`;
+        if (xo && op >> 4 === 0xd) return `SCU ${n}`;
+        return supers ? { 0xfb: 'SCR', 0xfc: 'SCL', 0xfd: 'EXIT', 0xfe: 'LOW', 0xff: 'HIGH' }[op] : undefined;
+      case 0x1: return `JP ${place(op & 0xfff)}`;
+      case 0x2: return `CALL ${place(op & 0xfff)}`;
+      case 0x3: return `SE ${x}, ${number(byte)}`;
+      case 0x4: return `SNE ${x}, ${number(byte)}`;
+      case 0x5: return { 0: `SE ${x}, ${y}`, ...(xo && { 2: `SAVE ${x} - ${y}`, 3: `LOAD ${x} - ${y}` }) }[n];
+      case 0x6: return `LD ${x}, ${number(byte)}`;
+      case 0x7: return `ADD ${x}, ${number(byte)}`;
+      case 0x8: {
+        const name = { 0: 'LD', 1: 'OR', 2: 'AND', 3: 'XOR', 4: 'ADD', 5: 'SUB', 6: 'SHR', 7: 'SUBN', 14: 'SHL' }[n];
+        return name && `${name} ${x}, ${y}`;
+      }
+      case 0x9: return n === 0 ? `SNE ${x}, ${y}` : undefined;
+      case 0xa: return `LD I, ${place(op & 0xfff)}`;
+      case 0xb: return `JP V0, ${place(op & 0xfff)}`;
+      case 0xc: return `RND ${x}, ${number(byte)}`;
+      case 0xd: return `DRW ${x}, ${y}, ${n}`;
+      case 0xe: return { 0x9e: `SKP ${x}`, 0xa1: `SKNP ${x}` }[byte];
+      default:
+    }
+    if (xo && op === 0xf000) return `LD I, LONG ${names.get(word(at + 2)) ?? `0x${hex(word(at + 2))}`}`;
+    if (xo && op === 0xf002) return 'AUDIO';
+    const kept = supers && (xo || (op >> 8 & 15) < 8);
+    return {
+      0x07: `LD ${x}, DT`, 0x0a: `LD ${x}, K`, 0x15: `LD DT, ${x}`, 0x18: `LD ST, ${x}`, 0x1e: `ADD I, ${x}`, 0x29: `LD F, ${x}`,
+      0x33: `LD B, ${x}`, 0x55: `LD [I], ${x}`, 0x65: `LD ${x}, [I]`,
+      ...(supers && { 0x30: `LD HF, ${x}` }), ...(kept && { 0x75: `LD R, ${x}`, 0x85: `LD ${x}, R` }),
+      ...(xo && { 0x01: op >> 8 < 0xf4 ? `PLANE ${op >> 8 & 15}` : undefined, 0x3a: `PITCH ${x}` }),
+    }[byte];
+  }
+  const known = text();
+  return { text: known ?? `DW 0x${hex(op)}`, length: known && xo && op === 0xf000 ? 4 : 2, known: known !== undefined };
+}
+
+/** Turns a finished program into a source text that makes exactly the same bytes. */
+function decompile(rom, level) {
+  const { reached, jumps, calls, data } = walk(rom, level);
+  const end = START + rom.length;
+  // What stands where. Instructions that lie over each other can only be shown once.
+  const items = [];
+  for (let at = START; at < end;) {
+    const length = reached.get(at) ?? 1;
+    const isCode = reached.has(at) && at + length <= end;
+    items.push({ at, isCode });
+    at += isCode ? length : 1;
+  }
+  const names = new Map();
+  const count = { call: 0, loop: 0, data: 0 };
+  for (const { at } of items) {
+    const kind = calls.has(at) ? 'call' : jumps.has(at) ? 'loop' : data.has(at) ? 'data' : null;
+    if (kind) names.set(at, `${kind}_${++count[kind]}`);
+  }
+
+  const memory = new Uint8Array(end + 2);
+  memory.set(rom, START);
+  const lines = [];
+  const add = (at, text) => lines.push(`${names.has(at) ? `${names.get(at)}:` : ''}`.padEnd(10) + text);
+  for (let index = 0; index < items.length; index++) {
+    const { at, isCode } = items[index];
+    if (isCode) { add(at, describe(memory, at, level, names).text); continue; }
+    let length = 1;
+    while (items[index + length] && !items[index + length].isCode && !names.has(items[index + length].at)) length++;
+    index += length - 1;
+    const bytes = [...memory.subarray(at, at + length)];
+    if (length <= 256) {
+      bytes.forEach((byte, i) => add(i ? 0 : at, `DB %${byte.toString(2).padStart(8, '0').replaceAll('0', '.').replaceAll('1', '#')} ; 0x${hex(byte, 2)}`));
+    } else {
+      for (let i = 0; i < length; i += 16) add(i ? 0 : at, `DB ${bytes.slice(i, i + 16).map((byte) => `0x${hex(byte, 2)}`).join(', ')}`);
+    }
+  }
+  const machine = ['chip8', 'superchip', 'xochip'][level];
+  return `machine ${machine}\n\n${lines.join('\n')}\n`;
+}
+return { describe, decompile };
+})();
+
+// src/chip8/programs/weave.js
+const module8 = (() => {
+const WEAVE = String.raw`; WEAVE
+; Fills the picture with random threads, waits a little and begins again.
+; A good first program to change: try other pictures for the two tiles.
+
+machine chip8
+
+x = V0
+y = V1
+which = V2
+
+start:    CLS
+          LD   x, 0
+          LD   y, 0
+
+next:     LD   I, left        ; I points at the picture to draw
+          RND  which, 1       ; 0 or 1
+          SE   which, 0       ; skips the next line for 0
+          LD   I, right
+          DRW  x, y, 4        ; four rows from I on, at x and y
+
+          ADD  x, 4
+          SE   x, 64          ; the end of the row?
+          JP   next
+          LD   x, 0
+          ADD  y, 4
+          SE   y, 32          ; the bottom of the picture?
+          JP   next
+
+          LD   V3, 90         ; wait for 90 frames, which is 1.5 seconds
+          LD   DT, V3
+.wait:    LD   V3, DT
+          SE   V3, 0
+          JP   .wait
+          JP   start
+
+left:     DB   %#.......
+          DB   %.#......
+          DB   %..#.....
+          DB   %...#....
+
+right:    DB   %..#.....
+          DB   %.#......
+          DB   %#.......
+          DB   %...#....
+`;
+return { WEAVE };
+})();
+
+// src/chip8/programs/keypad.js
+const module9 = (() => {
+const KEYPAD = String.raw`; KEYPAD
+; Shows the sixteen keys and marks the ones that are held down.
+
+machine chip8
+speed 60
+
+key = V0      ; the key that is looked at
+x = V1
+y = V2
+was = V3      ; whether it was marked before
+is = V4       ; whether it is held now
+
+          CLS
+          LD   key, 0
+draw:     CALL place
+          LD   F, key          ; I points at the picture of the digit
+          ADD  x, 2
+          ADD  y, 1
+          DRW  x, y, 5
+          ADD  key, 1
+          SE   key, 16
+          JP   draw
+
+look:     LD   key, 0
+.one:     LD   is, 1
+          SKP  key
+          LD   is, 0
+          LD   I, marks        ; was it held the last time?
+          ADD  I, key
+          LD   V5, key         ; V0 is needed for a moment
+          LD   V0, [I]
+          LD   was, V0
+          LD   key, V5
+          SNE  is, was
+          JP   .same
+
+          CALL place           ; drawing the mark again takes it away
+          LD   I, mark
+          DRW  x, y, 7
+          LD   I, marks        ; remember it
+          ADD  I, key
+          LD   V5, key
+          LD   V0, is
+          LD   [I], V0
+          LD   key, V5
+          LD   V6, 4
+          SE   is, 0
+          LD   ST, V6
+.same:    ADD  key, 1
+          SE   key, 16
+          JP   .one
+          JP   look
+
+; Where the key is, in x and y.
+place:    LD   I, places
+          ADD  I, key
+          ADD  I, key
+          LD   V5, key
+          LD   V1, [I]
+          LD   y, V1
+          LD   x, V0
+          LD   key, V5
+          RET
+
+mark:     DB   %########, %########, %########, %########, %########, %########, %########
+
+; 1 2 3 C
+; 4 5 6 D
+; 7 8 9 E
+; A 0 B F
+places:   DB   24, 24,  14, 0,  24, 0,  34, 0
+          DB   14, 8,   24, 8,  34, 8,  14, 16
+          DB   24, 16,  34, 16, 14, 24, 34, 24
+          DB   44, 0,   44, 8,  44, 16, 44, 24
+marks:    DS   16
+`;
+return { KEYPAD };
+})();
+
+// src/chip8/programs/worm.js
+const module10 = (() => {
+const WORM = String.raw`; WORM
+; Steer the worm to the food. Every bite makes it longer.
+; It must not touch the wall or itself.
+;
+; The picture itself is used to notice this: drawing the head sets VF when
+; there was something in its place already.
+
+machine chip8
+
+head_x = V3
+head_y = V4
+way    = V5       ; 0 up, 1 right, 2 down, 3 left
+wish   = V6       ; the way the player asked for
+food_x = V7
+food_y = V8
+score  = V9
+grow   = VA       ; how many parts are still to come
+first  = VB       ; the place of the head in the list of parts
+last   = VC       ; the place of the tail
+speed  = VD       ; frames between two moves
+
+UP = 5
+DOWN = 8
+LEFT = 7
+RIGHT = 9
+
+start:    CLS
+          CALL wall
+          LD   head_x, 21
+          LD   head_y, 15
+          LD   way, 1
+          LD   wish, 1
+          LD   score, 0
+          LD   grow, 4
+          LD   first, 0
+          LD   last, 0
+          LD   speed, 7
+          LD   I, dot
+          DRW  head_x, head_y, 2
+          CALL remember
+          CALL feed
+
+move:     LD   DT, speed
+.wait:    CALL ask
+          LD   V0, DT
+          SE   V0, 0
+          JP   .wait
+
+          LD   V0, wish        ; turning straight back is not possible
+          LD   V1, 2
+          XOR  V0, V1
+          SE   V0, way
+          LD   way, wish
+
+          SNE  way, 0
+          ADD  head_y, -2
+          SNE  way, 1
+          ADD  head_x, 2
+          SNE  way, 2
+          ADD  head_y, 2
+          SNE  way, 3
+          ADD  head_x, -2
+
+          SE   grow, 0         ; the tail moves on, unless the worm grows
+          JP   .longer
+          CALL forget
+          JP   .head
+.longer:  ADD  grow, -1
+
+.head:    SE   head_x, food_x
+          JP   .free
+          SE   head_y, food_y
+          JP   .free
+          CALL eat
+          JP   move
+.free:    LD   I, dot
+          DRW  head_x, head_y, 2
+          SE   VF, 0
+          JP   over
+          CALL remember
+          JP   move
+
+; The head takes the place of the food, so nothing has to be drawn for it.
+eat:      CALL remember
+          ADD  score, 1
+          SE   score, 61       ; the list has room for 256 parts
+          JP   .fine
+          LD   score, 60
+          JP   .beep
+.fine:    ADD  grow, 4
+.beep:    LD   V0, 4
+          LD   ST, V0
+          LD   V0, 7           ; faster after every eighth bite
+          AND  V0, score
+          SE   V0, 0
+          JP   feed
+          SE   speed, 3
+          ADD  speed, -1
+
+; Puts food somewhere free. If the place is taken, VF tells so.
+feed:     RND  food_x, 31
+          SNE  food_x, 31
+          JP   feed
+          RND  food_y, 15
+          SNE  food_y, 15
+          JP   feed
+          ADD  food_x, food_x
+          ADD  food_x, 1
+          ADD  food_y, food_y
+          ADD  food_y, 1
+          LD   I, dot
+          DRW  food_x, food_y, 2
+          SNE  VF, 0
+          RET
+          DRW  food_x, food_y, 2
+          JP   feed
+
+; Writes the place of the head into the list.
+remember: ADD  first, 1
+          LD   I, parts
+          ADD  I, first
+          ADD  I, first
+          LD   V0, head_x
+          LD   V1, head_y
+          LD   [I], V1
+          RET
+
+; Takes the last part away.
+forget:   ADD  last, 1
+          LD   I, parts
+          ADD  I, last
+          ADD  I, last
+          LD   V1, [I]
+          LD   I, dot
+          DRW  V0, V1, 2
+          RET
+
+ask:      LD   V0, UP
+          SKNP V0
+          LD   wish, 0
+          LD   V0, RIGHT
+          SKNP V0
+          LD   wish, 1
+          LD   V0, DOWN
+          SKNP V0
+          LD   wish, 2
+          LD   V0, LEFT
+          SKNP V0
+          LD   wish, 3
+          RET
+
+wall:     LD   V0, 0
+          LD   V1, 0
+          LD   V2, 31
+          LD   I, across
+.across:  DRW  V0, V1, 1
+          DRW  V0, V2, 1
+          ADD  V0, 8
+          SE   V0, 64
+          JP   .across
+          LD   V0, 0
+          LD   V1, 1
+          LD   V2, 63
+          LD   I, dot
+.down:    LD   I, upright
+          DRW  V0, V1, 10
+          DRW  V2, V1, 10
+          ADD  V1, 10
+          SE   V1, 31
+          JP   .down
+          RET
+
+over:     LD   V0, 25
+          LD   ST, V0
+          LD   DT, V0
+.wait:    LD   V0, DT
+          SE   V0, 0
+          JP   .wait
+          CLS
+          LD   I, digits
+          LD   B, score
+          LD   V2, [I]
+          LD   V3, 27
+          LD   V4, 13
+          LD   F, V1
+          DRW  V3, V4, 5
+          ADD  V3, 5
+          LD   F, V2
+          DRW  V3, V4, 5
+          LD   V0, K
+          JP   start
+
+across:   DB   %########
+upright:  DB   %#......., %#......., %#......., %#......., %#.......
+          DB   %#......., %#......., %#......., %#......., %#.......
+dot:      DB   %##......
+          DB   %##......
+digits:   DS   3
+          ALIGN 2
+parts:    DS   512
+`;
+return { WORM };
+})();
+
+// src/chip8/programs/wall.js
+const module11 = (() => {
+const WALL = String.raw`; WALL
+; Keep the ball in the air and take the wall apart, brick by brick.
+;
+; On the original computer every sprite waits for the next frame. So the ball
+; and the bat are not taken away and drawn again. One picture with only the dots
+; that change does both at once.
+
+machine chip8
+
+bat    = V3
+ball_x = V4
+ball_y = V5
+go_x   = V6       ; 1 to the right, 255 to the left
+go_y   = V7       ; 1 down, 255 up
+bricks = V8       ; how many are left
+lives  = V9
+score  = VA
+pace   = VB       ; frames between two moves
+
+LEFT = 7
+RIGHT = 9
+TOP = 7           ; the first row the ball can reach
+FLOOR = 31
+
+start:    CLS
+          LD   lives, 3
+          LD   score, 0
+          LD   pace, 4
+          CALL show_score
+          CALL show_lives
+          LD   bat, 28
+          LD   I, bat_all
+          LD   V1, FLOOR
+          DRW  bat, V1, 1
+          CALL build
+
+serve:    LD   ball_x, bat       ; the ball starts on the bat
+          ADD  ball_x, 3
+          LD   ball_y, FLOOR - 1
+          LD   go_x, 1
+          LD   go_y, 255
+          LD   I, dot
+          DRW  ball_x, ball_y, 1
+          LD   V2, 40            ; a moment to get ready, in which the bat can move
+.ready:   LD   DT, pace
+          CALL steer
+          CALL pause
+          ADD  V2, -1
+          SE   V2, 0
+          JP   .ready
+
+play:     LD   DT, pace
+          CALL steer
+          CALL fly
+          SNE  ball_y, FLOOR
+          JP   lost
+          SNE  bricks, 0
+          JP   cleared
+          CALL pause
+          JP   play
+
+lost:     LD   I, dot
+          DRW  ball_x, ball_y, 1
+          LD   V0, 20
+          LD   ST, V0
+          CALL show_lives
+          ADD  lives, -1
+          CALL show_lives
+          SE   lives, 0
+          JP   serve
+over:     LD   V0, K
+          JP   start
+
+cleared:  LD   I, dot
+          DRW  ball_x, ball_y, 1
+          SE   pace, 2
+          ADD  pace, -1
+          CALL build
+          JP   serve
+
+pause:    LD   V0, DT
+          SE   V0, 0
+          JP   pause
+          RET
+
+; Moves the bat by two dots.
+steer:    LD   V1, FLOOR
+          LD   V0, LEFT
+          SKP  V0
+          JP   .right
+          SNE  bat, 0
+          RET
+          ADD  bat, -2
+          LD   I, bat_move
+          DRW  bat, V1, 1
+          RET
+.right:   LD   V0, RIGHT
+          SKP  V0
+          RET
+          SNE  bat, 58
+          RET
+          LD   I, bat_move
+          DRW  bat, V1, 1
+          ADD  bat, 2
+          RET
+
+; Moves the ball by one dot in both directions, or turns it round.
+fly:      LD   V0, ball_x         ; at the sides?
+          ADD  V0, go_x
+          LD   V1, 64
+          AND  V1, V0             ; 64 is just outside, and so is 255
+          SNE  V1, 0
+          JP   .inside
+          LD   V1, 0
+          SUB  V1, go_x
+          LD   go_x, V1
+          LD   V0, ball_x
+          ADD  V0, go_x
+.inside:  LD   V1, ball_y         ; at the top?
+          ADD  V1, go_y
+          SE   V1, TOP - 1
+          JP   .below
+          LD   go_y, 1
+          LD   V1, ball_y
+          ADD  V1, 1
+.below:   SE   V1, FLOOR          ; at the bat?
+          JP   .brick
+          LD   VC, V0
+          SUB  VC, bat            ; how far from its left end
+          SNE  VF, 0
+          JP   .move
+          LD   VD, 5
+          SUB  VD, VC
+          SNE  VF, 0
+          JP   .move
+          LD   go_y, 255          ; the left half sends it left, the right half right
+          LD   go_x, 255
+          LD   VD, 2
+          SUB  VD, VC
+          SE   VF, 1
+          LD   go_x, 1
+          LD   VD, 1
+          LD   ST, VD
+          RET
+.brick:   CALL find               ; is there a brick?
+          SNE  VE, 0
+          JP   .move
+          CALL knock
+          LD   VD, 0
+          SUB  VD, go_y
+          LD   go_y, VD
+          RET
+.move:    LD   I, falling         ; the old and the new dot in one picture
+          SE   go_x, go_y
+          LD   I, rising
+          LD   VC, ball_x         ; its corner is the smaller x and the smaller y
+          SE   go_x, 1
+          LD   VC, V0
+          LD   VD, ball_y
+          SE   go_y, 1
+          LD   VD, V1
+          DRW  VC, VD, 2
+          LD   ball_x, V0
+          LD   ball_y, V1
+          RET
+
+; Looks for a brick at V0 and V1. VE is 0 if there is none; then VC is not to be used.
+; Otherwise VC is its number.
+find:     LD   VC, V0
+          LD   VD, V1
+          LD   VE, 0
+          LD   V2, 20             ; below the wall?
+          SUB  V2, VD
+          SNE  VF, 0
+          JP   .done
+          LD   I, rows
+          ADD  I, VD
+          LD   V0, [I]
+          SNE  V0, 255            ; between two rows?
+          JP   .done
+          LD   VE, VC
+          SHR  VE, VE
+          SHR  VE, VE
+          SHR  VE, VE
+          ADD  V0, VE
+          LD   VE, V0             ; the number of the brick
+          LD   I, wall
+          ADD  I, VE
+          LD   V0, [I]
+          LD   V2, VE
+          LD   VE, V0
+          LD   V0, VC
+          LD   VC, V2
+          RET
+.done:    LD   V0, VC
+          RET
+
+; Takes brick VC out of the wall.
+knock:    LD   I, wall
+          ADD  I, VC
+          LD   V0, 0
+          LD   [I], V0
+          CALL brick
+          ADD  bricks, -1
+          LD   VD, 3
+          LD   ST, VD
+          CALL show_score
+          ADD  score, 1
+          SNE  score, 100
+          LD   score, 0
+          JP   show_score
+
+; Draws brick VC, or takes it away.
+brick:    LD   V0, 7
+          AND  V0, VC
+          SHL  V0, V0
+          SHL  V0, V0
+          SHL  V0, V0
+          LD   V1, VC
+          SHR  V1, V1
+          SHR  V1, V1
+          SHR  V1, V1
+          LD   V2, V1             ; row 0, 1 or 2 is at 10, 13 or 16
+          ADD  V1, V1
+          ADD  V1, V2
+          ADD  V1, 10
+          LD   I, stone
+          DRW  V0, V1, 2
+          RET
+
+build:    LD   VC, 0
+.next:    LD   I, wall
+          ADD  I, VC
+          LD   V0, 1
+          LD   [I], V0
+          CALL brick
+          ADD  VC, 1
+          SE   VC, 24
+          JP   .next
+          LD   bricks, 24
+          RET
+
+show_score:
+          LD   I, digits
+          LD   B, score
+          LD   V2, [I]
+          LD   VD, 0
+          LD   VE, 54
+          LD   F, V1
+          DRW  VE, VD, 5
+          ADD  VE, 5
+          LD   F, V2
+          DRW  VE, VD, 5
+          RET
+
+show_lives:
+          LD   V0, 0
+          LD   V1, 1
+          LD   I, hearts
+          LD   V2, lives
+          ADD  V2, V2
+          ADD  I, V2
+          DRW  V0, V1, 2
+          RET
+
+; For every y: the number of the first brick in the row, or 255.
+rows:     DB   255, 255, 255, 255, 255, 255, 255, 255, 255, 255
+          DB   0, 0, 255, 8, 8, 255, 16, 16, 255, 255, 255
+hearts:   DB   %........, %........
+          DB   %##......, %##......
+          DB   %##.##..., %##.##...
+          DB   %##.##.##, %##.##.##
+stone:    DB   %#######., %#######.
+dot:      DB   %#.......
+falling:  DB   %#......., %.#......
+rising:   DB   %.#......, %#.......
+bat_all:  DB   %######..
+bat_move: DB   %##....##
+digits:   DS   3
+wall:     DS   24
+`;
+return { WALL };
+})();
+
+// src/chip8/programs/meteors.js
+const module12 = (() => {
+const METEORS = String.raw`; METEORS
+; Fly between the meteors and pick up the crystals, which are worth five points.
+; The best result is kept, even after the page has been closed.
+;
+; The meteors are never moved one by one. The whole picture scrolls down, and
+; each new line at the top gets the next row of dots of the meteors that come in.
+
+machine superchip
+speed 90
+
+ship    = V3
+row     = V4       ; the row of the new meteors that comes next
+left_x  = V5       ; where they are
+right_x = V6
+left_p  = V7       ; which pictures they have
+right_p = V8
+lives   = V9
+score   = VA
+rate    = VB       ; how much faster than one line in each move
+part    = VC       ; the part of a line that is left over
+gem     = VD       ; lines since the crystal came in, or 0
+
+LEFT = 7
+RIGHT = 9
+SHIP_Y = 46
+GAP = 24           ; lines from one pair of meteors to the next
+CRYSTAL = 96       ; the place of its picture among the others
+
+begin:    HIGH
+          LD   score, 0
+          LD   rate, 0
+          LD   lives, 3
+          LD   ship, 56
+
+ready:    CLS                    ; one ship for each life that is left
+          LD   I, picture
+          LD   V0, 34
+          LD   V1, 24
+          LD   V2, lives
+.draw:    DRW  V0, V1, 0
+          ADD  V0, 22
+          ADD  V2, -1
+          SE   V2, 0
+          JP   .draw
+          LD   V0, 70
+          CALL wait
+          CLS
+          LD   row, GAP - 1
+          LD   gem, 0
+          LD   part, 0
+          LD   I, picture
+          LD   V1, SHIP_Y
+          DRW  ship, V1, 0
+
+move:     LD   V0, 2
+          LD   DT, V0
+          LD   I, picture
+          LD   V1, SHIP_Y
+          DRW  ship, V1, 0       ; the ship does not scroll with the rest
+
+          LD   V0, LEFT
+          SKP  V0
+          JP   .right
+          SE   ship, 0
+          ADD  ship, -2
+.right:   LD   V0, RIGHT
+          SKP  V0
+          JP   .scroll
+          SE   ship, 112
+          ADD  ship, 2
+
+.scroll:  CALL line
+          ADD  part, rate        ; now and then a second line
+          SE   VF, 0
+          CALL line
+          CALL catch
+
+          LD   I, picture
+          LD   V1, SHIP_Y
+          DRW  ship, V1, 0
+          SE   VF, 0
+          JP   hit
+.wait:    LD   V0, DT
+          SE   V0, 0
+          JP   .wait
+          JP   move
+
+; Scrolls by one line and draws the next row of the new meteors.
+line:     SCD  1
+          SE   gem, 0
+          ADD  gem, 1
+          ADD  row, 1
+          SNE  row, GAP
+          CALL choose
+          LD   V0, 15
+          SUB  V0, row           ; the lowest row comes first
+          SNE  VF, 0
+          RET
+          ADD  V0, V0
+          LD   V1, 0
+          LD   I, pictures
+          ADD  I, left_p
+          ADD  I, V0
+          LD   V2, left_x
+          CALL pair
+          LD   I, pictures
+          ADD  I, right_p
+          ADD  I, V0
+          LD   V2, right_x
+pair:     DRW  V2, V1, 1         ; sixteen dots
+          ADD  V2, 8
+          LD   VE, 1
+          ADD  I, VE
+          DRW  V2, V1, 1
+          RET
+
+; Two new meteors, one in each half. Sometimes the right one is a crystal.
+choose:   LD   row, 0
+          SE   score, 255
+          ADD  score, 1
+          SE   rate, 254         ; a little faster each time
+          ADD  rate, 2
+          RND  left_x, 63
+          LD   V0, 48
+          SUB  V0, left_x
+          SNE  VF, 0
+          ADD  left_x, -16
+          RND  right_x, 63
+          LD   V0, 48
+          SUB  V0, right_x
+          SNE  VF, 0
+          ADD  right_x, -16
+          ADD  right_x, 64
+          RND  left_p, 0x60      ; 0, 32 or 64
+          SNE  left_p, CRYSTAL
+          LD   left_p, 0
+          RND  right_p, 0x60
+          SE   right_p, CRYSTAL
+          RET
+          SE   gem, 0            ; one crystal at a time
+          LD   right_p, 32
+          SNE  gem, 0
+          LD   gem, 1
+          RET
+
+; Is the ship at the crystal? Its picture has rows 3 to 12, and columns 3 to 12 too.
+catch:    LD   V0, gem
+          ADD  V0, -(SHIP_Y - 9 + 16)
+          LD   V1, 24            ; as many lines as the two can touch
+          SUB  V1, V0
+          SNE  VF, 0
+          JP   .gone
+          LD   V0, ship
+          ADD  V0, 12
+          SUB  V0, right_x       ; from 0 to 24 when they are close enough
+          SNE  VF, 0
+          RET
+          LD   V1, 24
+          SUB  V1, V0
+          SNE  VF, 0
+          RET
+          LD   V1, gem           ; take it away
+          ADD  V1, -16
+          LD   I, crystal
+          DRW  right_x, V1, 0
+          LD   gem, 0
+          LD   V0, 5             ; only adding a register sets VF
+          ADD  score, V0
+          SE   VF, 0
+          LD   score, 255
+          LD   V0, 6
+          LD   ST, V0
+          RET
+.gone:    LD   V0, 80            ; below the picture?
+          SUB  V0, gem
+          SNE  VF, 0
+          LD   gem, 0
+          RET
+
+hit:      LD   V0, 25
+          LD   ST, V0
+          LD   I, picture
+          LD   V1, SHIP_Y
+          LD   VE, 9
+.blink:   DRW  ship, V1, 0
+          LD   V0, 5
+          CALL wait
+          ADD  VE, -1
+          SE   VE, 0
+          JP   .blink
+          ADD  lives, -1
+          SE   lives, 0
+          JP   ready
+
+          LD   V0, R             ; the best result so far
+          LD   V1, V0
+          SUB  V1, score
+          SE   VF, 0
+          JP   .keep
+          LD   V0, score
+          LD   R, V0
+.keep:    CLS
+          LD   VE, V0
+          LD   V1, 10
+          LD   V0, score
+          CALL big
+          LD   V0, VE
+          LD   V1, 38
+          CALL big
+          LD   I, crown
+          LD   V0, 26
+          LD   V1, 40
+          DRW  V0, V1, 6
+          LD   V0, 40
+          CALL wait
+          LD   V0, K
+          JP   begin
+
+; Writes V0 in large digits in the middle at height V1.
+big:      LD   I, digits
+          LD   B, V0
+          LD   V6, V1
+          LD   V2, [I]
+          LD   V5, 43
+          LD   HF, V0
+          DRW  V5, V6, 10
+          ADD  V5, 14
+          LD   HF, V1
+          DRW  V5, V6, 10
+          ADD  V5, 14
+          LD   HF, V2
+          DRW  V5, V6, 10
+          RET
+
+wait:     LD   DT, V0
+.wait:    LD   V0, DT
+          SE   V0, 0
+          JP   .wait
+          RET
+
+picture:  DB   %.......#........
+          DB   %.......#........
+          DB   %......###.......
+          DB   %......#.#.......
+          DB   %......#.#.......
+          DB   %.....##.##......
+          DB   %.....##.##......
+          DB   %....#######.....
+          DB   %....#######.....
+          DB   %...###.#.###....
+          DB   %..####.#.####...
+          DB   %.#####.#.#####..
+          DB   %.##..#####..##..
+          DB   %.#...#####...#..
+          DB   %......#.#.......
+          DB   %................
+
+pictures: DB   %.....#####......
+          DB   %...##.....##....
+          DB   %..#..##.....#...
+          DB   %.#..#..#.....#..
+          DB   %.#..#..#......#.
+          DB   %#....##.......#.
+          DB   %#..........##..#
+          DB   %#.........#..#.#
+          DB   %#...#......##..#
+          DB   %.#...#.........#
+          DB   %.#............#.
+          DB   %..#....##.....#.
+          DB   %...#..#..#...#..
+          DB   %....#..##...#...
+          DB   %.....##...##....
+          DB   %.......###......
+
+          DB   %................
+          DB   %................
+          DB   %......####......
+          DB   %....##....#.....
+          DB   %...#...#...##...
+          DB   %...#..#......#..
+          DB   %..#...........#.
+          DB   %..#.....##....#.
+          DB   %..#....#..#...#.
+          DB   %...#....##...#..
+          DB   %...#.........#..
+          DB   %....#..#....#...
+          DB   %.....##...##....
+          DB   %.......###......
+          DB   %................
+          DB   %................
+
+          DB   %................
+          DB   %...####.........
+          DB   %..#....##.......
+          DB   %.#..#....##.....
+          DB   %.#.#.......#....
+          DB   %.#..........#...
+          DB   %..#....#.....#..
+          DB   %..#...#......#..
+          DB   %...#....##...#..
+          DB   %....#..#..#..#..
+          DB   %.....#..##..#...
+          DB   %......#....#....
+          DB   %.......####.....
+          DB   %................
+          DB   %................
+          DB   %................
+
+crystal:  DB   %................
+          DB   %................
+          DB   %................
+          DB   %.......##.......
+          DB   %......####......
+          DB   %.....##.###.....
+          DB   %....##.#####....
+          DB   %...##.#######...
+          DB   %...##.#######...
+          DB   %....##.#####....
+          DB   %.....##.###.....
+          DB   %......####......
+          DB   %.......##.......
+          DB   %................
+          DB   %................
+          DB   %................
+crown:    DB   %#..#..#.
+          DB   %##.#.##.
+          DB   %#######.
+          DB   %#######.
+          DB   %........
+          DB   %#######.
+digits:   DS   3
+`;
+return { METEORS };
+})();
+
+// src/chip8/programs/lanterns.js
+const module13 = (() => {
+const LANTERNS = String.raw`; LANTERNS
+; A quiet evening at a lake. Space lets another lantern go.
+;
+; The picture has two planes. The hills and the water are in the first one, the
+; light of the lanterns is in the second, and their flames are in both. That
+; makes four colours.
+
+machine xochip
+speed 400
+
+x     = V1
+y     = V2
+slot  = V5       ; the lantern that is looked at
+beat  = V6       ; counts the moves
+note  = V7       ; the place in the tune
+age   = V8       ; how long the note has been sounding
+pause = V9       ; moves until the next lantern goes by itself
+held  = VA       ; whether the key was held before
+
+SLOTS = 7
+SHORE = 34       ; the height at which a lantern sets out
+
+          HIGH
+          CALL scene
+          LD   beat, 0
+          LD   note, 0
+          LD   age, 0
+          LD   pause, 10
+          LD   held, 0
+
+move:     LD   V0, 4
+          LD   DT, V0
+          CALL sing
+          CALL release
+          LD   slot, 0
+.next:    CALL float
+          ADD  slot, 1
+          SE   slot, SLOTS
+          JP   .next
+          ADD  beat, 1
+.wait:    LD   V0, DT
+          SE   V0, 0
+          JP   .wait
+          JP   move
+
+; Lets a lantern go when it is time, or when the key is pressed.
+release:  LD   V0, 6
+          LD   V3, 0
+          SKNP V0
+          LD   V3, 1
+          LD   V4, held
+          LD   held, V3
+          SNE  V3, 1
+          SE   V4, 0
+          JP   .alone
+          JP   .go
+.alone:   ADD  pause, -1
+          SE   pause, 0
+          RET
+.go:      RND  pause, 15
+          ADD  pause, 14
+          LD   slot, 0           ; look for one that is not in use
+.look:    CALL read
+          SNE  y, 0
+          JP   .free
+          ADD  slot, 1
+          SE   slot, SLOTS
+          JP   .look
+          RET
+.free:    RND  x, 63
+          RND  V0, 47
+          ADD  x, V0
+          LD   y, SHORE
+          CALL write
+          JP   draw
+
+; Moves one lantern up by a dot, and now and then to a side.
+float:    CALL read
+          SNE  y, 0
+          RET
+          LD   V0, 1             ; the lanterns take turns
+          AND  V0, slot
+          LD   V3, 1
+          AND  V3, beat
+          SE   V0, V3
+          RET
+          CALL draw              ; drawing it again takes it away
+          ADD  y, -1
+          RND  V0, 31
+          SNE  V0, 0
+          ADD  x, 1
+          SNE  V0, 1
+          ADD  x, -1
+          LD   V0, 127
+          AND  x, V0
+          CALL write
+          SNE  y, 0
+          RET
+
+draw:     PLANE 3
+          LD   I, lantern
+          DRW  x, y, 0
+          PLANE 2                ; its light on the water
+          LD   I, light
+          LD   V0, y
+          SHR  V0, V0
+          LD   V3, 62
+          SUB  V3, V0
+          LD   V4, x
+          ADD  V4, 4
+          DRW  V4, V3, 2
+          RET
+
+; The place of lantern number slot, in x and y. Not in use if y is 0.
+read:     LD   I, places
+          ADD  I, slot
+          ADD  I, slot
+          LOAD x - y
+          RET
+write:    LD   I, places
+          ADD  I, slot
+          ADD  I, slot
+          SAVE x - y
+          RET
+
+; One step of the tune. A note loses its brightness while it sounds.
+sing:     LD   V0, 1
+          AND  V0, beat
+          SE   V0, 0
+          JP   .hold
+          LD   I, tune
+          ADD  I, note
+          LD   V0, [I]
+          ADD  note, 1
+          SNE  note, 64
+          LD   note, 0
+          SNE  V0, 0             ; 0 lets the last one go on
+          JP   .hold
+          PITCH V0
+          LD   age, 0
+.hold:    SNE  age, 7
+          RET
+          LD   V0, age
+          SHR  V0, V0
+          SHL  V0, V0
+          SHL  V0, V0
+          SHL  V0, V0
+          SHL  V0, V0
+          LD   I, sounds
+          ADD  I, V0
+          AUDIO
+          LD   V0, 5
+          LD   ST, V0
+          ADD  age, 1
+          RET
+
+scene:    PLANE 1
+          LD   V3, 40            ; stars
+.star:    RND  x, 127
+          RND  y, 31
+          LD   I, star
+          DRW  x, y, 1
+          ADD  V3, -1
+          SE   V3, 0
+          JP   .star
+          LD   x, 0
+          LD   y, 32
+          LD   I, hills
+          LD   V3, 32
+.hill:    DRW  x, y, 0
+          ADD  I, V3
+          ADD  x, 16
+          SE   x, 128
+          JP   .hill
+          LD   y, 50             ; waves
+.row:     LD   V3, 9
+.wave:    RND  x, 127
+          LD   I, wave
+          DRW  x, y, 1
+          ADD  V3, -1
+          SE   V3, 0
+          JP   .wave
+          ADD  y, 3
+          SE   y, 65
+          JP   .row
+          RET
+
+; Semitones are four apart. 64 is a B, and 0 holds the note before.
+tune:     DB   112, 0, 92, 0, 104, 92, 84, 0,   76, 0, 84, 92, 84, 0, 64, 0
+          DB   92, 0, 104, 0, 112, 104, 92, 0,  84, 0, 76, 84, 64, 0, 0, 0
+          DB   124, 0, 112, 0, 104, 112, 92, 0, 104, 0, 92, 84, 92, 0, 0, 0
+          DB   76, 84, 92, 0, 84, 0, 76, 0,     64, 0, 56, 0, 64, 0, 0, 0
+
+; The same tone four times, each softer than the one before.
+sounds:   DW   0x07e0, 0x07e0, 0x07e0, 0x07e0, 0x07e0, 0x07e0, 0x07e0, 0x07e0
+          DW   0x03c0, 0x03c0, 0x03c0, 0x03c0, 0x03c0, 0x03c0, 0x03c0, 0x03c0
+          DW   0x0180, 0x0180, 0x0180, 0x0180, 0x0180, 0x0180, 0x0180, 0x0180
+          DW   0x0100, 0x0100, 0x0100, 0x0100, 0x0100, 0x0100, 0x0100, 0x0100
+
+lantern:  PIC  .....222222.....
+          PIC  ....22222222....
+          PIC  ...2222222222...
+          PIC  ...2222332222...
+          PIC  ...2223333222...
+          PIC  ...2223333222...
+          PIC  ...2233333322...
+          PIC  ...2233333322...
+          PIC  ...2233333322...
+          PIC  ....22333322....
+          PIC  ....22333322....
+          PIC  .....222222.....
+          PIC  ......2222......
+          PIC  ................
+          PIC  .......22.......
+          PIC  ................
+
+star:     DB   %#.......
+wave:     DB   %#####...
+light:    DB   %.######.
+          DB   %..####..
+
+hills:    DB   %................, %................, %................, %................
+          DB   %................, %................, %............####, %..........######
+          DB   %.......#########, %....############, %..##############, %################
+          DB   %################, %################, %################, %################
+
+          DB   %................, %................, %......###......., %....#######.....
+          DB   %..###########..., %##############.., %###############., %################
+          DB   %################, %################, %################, %################
+          DB   %################, %################, %################, %################
+
+          DB   %................, %................, %................, %................
+          DB   %................, %................, %................, %................
+          DB   %##.............., %#####..........., %########........, %###########.....
+          DB   %##############.., %################, %################, %################
+
+          DB   %................, %................, %................, %................
+          DB   %................, %................, %................, %................
+          DB   %................, %................, %................, %................
+          DB   %................, %#######........., %##############.., %################
+
+          DB   %................, %................, %................, %................
+          DB   %................, %................, %................, %................
+          DB   %................, %................, %.............###, %..........######
+          DB   %.......#########, %...#############, %################, %################
+
+          DB   %................, %................, %................, %................
+          DB   %................, %...........#####, %.......#########, %....############
+          DB   %.###############, %################, %################, %################
+          DB   %################, %################, %################, %################
+
+          DB   %.....#####......, %...#########...., %.############..., %##############..
+          DB   %###############., %################, %################, %################
+          DB   %################, %################, %################, %################
+          DB   %################, %################, %################, %################
+
+          DB   %................, %................, %................, %................
+          DB   %................, %#..............., %####............, %#######.........
+          DB   %##########......, %#############..., %###############., %################
+          DB   %################, %################, %################, %################
+
+places:   DS   SLOTS * 2
+`;
+return { LANTERNS };
+})();
+
+// src/chip8/programs/index.js
+const module14 = (() => {
+const { WEAVE } = module8;
+const { KEYPAD } = module9;
+const { WORM } = module10;
+const { WALL } = module11;
+const { METEORS } = module12;
+const { LANTERNS } = module13;
+
+/** The programs that come with the page. All of them were written for it. */
+const PROGRAMS = [
+  { id: 'worm', name: 'Worm', about: 'Eat, grow, and keep away from the wall and from yourself.', keys: { 5: 'Up', 8: 'Down', 7: 'Left', 9: 'Right' }, source: WORM },
+  { id: 'wall', name: 'Wall', about: 'Bat and ball: take the wall apart, brick by brick.', keys: { 7: 'Left', 9: 'Right' }, source: WALL },
+  { id: 'meteors', name: 'Meteors', about: 'Fly between the meteors and collect crystals. It gets faster.', keys: { 7: 'Left', 9: 'Right' }, source: METEORS },
+  { id: 'lanterns', name: 'Lanterns', about: 'A lake in the evening, in four colours and with music.', keys: { 6: 'Let one go' }, source: LANTERNS },
+  { id: 'weave', name: 'Weave', about: 'Random threads from two small tiles. A good first program to change.', keys: {}, source: WEAVE },
+  { id: 'keypad', name: 'Keypad', about: 'Shows which of the sixteen keys are held.', keys: {}, source: KEYPAD },
+];
+return { PROGRAMS };
+})();
+
+// src/shared/crc32.js
+const module15 = (() => {
+const TABLE = new Uint32Array(256);
+for (let i = 0; i < 256; i++) {
+  let value = i;
+  for (let bit = 0; bit < 8; bit++) value = value & 1 ? (value >>> 1) ^ 0xedb88320 : value >>> 1;
+  TABLE[i] = value;
+}
+
+/** The checksum that ZIP files use as well (CRC-32): a different number for nearly every different content. */
+function crc32(bytes) {
+  let value = 0xffffffff;
+  for (let i = 0; i < bytes.length; i++) value = (value >>> 8) ^ TABLE[(value ^ bytes[i]) & 0xff];
+  return ~value >>> 0;
+}
+return { crc32 };
+})();
+
+// src/shared/moment.js
+const module16 = (() => {
+const { crc32 } = module15;
+
+/**
+ * A moment of a machine as bytes that fit in a file.
+ *
+ * The bytes are PEMU, a checksum of all that follows, the length of a text, the
+ * text, and then the memories. The text is JSON and holds the version of this
+ * format, the machine, the program, a note, every single value and the list of memories.
+ */
+const FORMAT = 1; // to be raised with every change of what is kept
+const MAGIC = new TextEncoder().encode('PEMU');
+const START = 12; // of the text
+
+/** A moment that cannot be loaded. The message is meant for the person who picked it. */
+class MomentError extends Error {}
+const damaged = () => new MomentError('This saved moment is damaged, so it cannot be loaded.');
+
+const bytesOf = ({ buffer, byteOffset, byteLength }) => new Uint8Array(buffer, byteOffset, byteLength);
+const memoriesOf = (moment) => Object.entries(moment).filter(([, value]) => ArrayBuffer.isView(value)).map(([key, value]) => [key, bytesOf(value)]);
+const listOf = (memories) => JSON.stringify(memories.map(([key, bytes]) => [key, bytes.length]));
+
+/** `note` is anything that can be JSON, and comes back from `about`. */
+function pack(machine, program, moment, note = null) {
+  const memories = memoriesOf(moment);
+  const values = Object.fromEntries(Object.entries(moment).filter(([, value]) => !ArrayBuffer.isView(value)));
+  const text = new TextEncoder().encode(JSON.stringify({ format: FORMAT, machine, program, note, values, memories: listOf(memories) }));
+  const out = new Uint8Array(START + text.length + memories.reduce((sum, [, bytes]) => sum + bytes.length, 0));
+  const view = new DataView(out.buffer);
+  out.set(MAGIC);
+  view.setUint32(8, text.length, true);
+  out.set(text, START);
+  let at = START + text.length;
+  for (const [, bytes] of memories) { out.set(bytes, at); at += bytes.length; }
+  view.setUint32(4, crc32(out.subarray(8)), true);
+  return out;
+}
+
+/** The text at the beginning, and where it ends. */
+function read(bytes) {
+  if (bytes.length < START || MAGIC.some((byte, i) => bytes[i] !== byte)) throw new MomentError('This file is not a saved moment of this page.');
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (view.getUint32(4, true) !== crc32(bytes.subarray(8))) throw damaged();
+  const end = START + view.getUint32(8, true);
+  const text = JSON.parse(new TextDecoder().decode(bytes.subarray(START, end)));
+  if (text.format !== FORMAT) throw new MomentError('This moment was saved by another version of this page, so it cannot be loaded.');
+  return { text, end };
+}
+const isMoment = (bytes) => MAGIC.every((byte, i) => bytes[i] === byte);
+/** What the moment belongs to. */
+function about(bytes) {
+  const { machine, program, note } = read(bytes).text;
+  return { machine, program, note };
+}
+
+/** The moment in the bytes. `now` is any moment of the machine that will load it, to compare the shape with. */
+function unpack(bytes, machine, program, now) {
+  const { text, end } = read(bytes);
+  if (text.machine !== machine || text.program !== program) throw new MomentError('This saved moment belongs to another program.');
+
+  const wanted = memoriesOf(now);
+  const values = Object.keys(now).filter((key) => !ArrayBuffer.isView(now[key]));
+  if (text.memories !== listOf(wanted)) throw new MomentError('This moment was saved with other settings of the machine, so it cannot be loaded.');
+  const whole = values.every((key) => typeof text.values[key] === typeof now[key] && (typeof now[key] !== 'number' || Number.isInteger(text.values[key])))
+    && bytes.length === end + wanted.reduce((sum, [, part]) => sum + part.length, 0);
+  if (!whole) throw damaged();
+
+  const moment = {};
+  for (const key of values) moment[key] = text.values[key];
+  let at = end;
+  for (const [key, part] of wanted) {
+    moment[key] = new now[key].constructor(bytes.slice(at, at + part.length).buffer);
+    at += part.length;
+  }
+  return moment;
+}
+return { MomentError, pack, isMoment, about, unpack };
+})();
+
+// src/chip8/listing.js
+const module17 = (() => {
+const { hex } = module3;
+const { describe } = module7;
+const { LEVELS } = module2;
+
+/** The instructions around a place, as many before and after it as asked for. */
+function listing(machine, place, before, after, names = new Map()) {
+  const { memory, level } = machine;
+  const isLong = (at) => level === LEVELS.xochip && memory[at] === 0xf0 && memory[at + 1] === 0;
+  let at = place;
+  for (let i = 0; i < before && at >= 2; i++) at -= at >= 4 && isLong(at - 4) ? 4 : 2;
+  const rows = [], end = memory.length;
+  for (let left = after; at + 1 < end && (at < place || left > 0);) {
+    if (at >= place) left -= 1;
+    const { text, length, known } = describe(memory, at, level, names);
+    rows.push({ at, name: names.get(at), text, known, bytes: hex(memory[at] << 8 | memory[at + 1]) + (length === 4 ? ` ${hex(memory[at + 2] << 8 | memory[at + 3])}` : '') });
+    at += length;
+  }
+  return rows;
+}
+return { listing };
+})();
+
+// src/app/page.js
+const module18 = (() => {
+// Short ways to the elements of the page.
+const $ = (id) => document.getElementById(id);
+/** Shows a text, or nothing at all if it is empty. */
+function tell(id, text) {
+  if ($(id).textContent !== text) $(id).textContent = text;
+  $(id).hidden = !text;
+}
+/** A new element with properties and children. A child can be a text. */
+function make(tag, properties = {}, ...children) {
+  const element = document.createElement(tag);
+  for (const [name, value] of Object.entries(properties)) {
+    if (name in element) element[name] = value; else element.setAttribute(name, value);
+  }
+  element.append(...children);
+  return element;
+}
+const press = (element, on) => element.setAttribute('aria-pressed', String(on));
+return { $, tell, make, press };
+})();
+
+// src/app/picture.js
+const module19 = (() => {
+const { HEIGHT, WIDTH } = module3;
+
+/** Sets of four colours: nothing, the first plane, the second, and both. */
+const COLOURS = {
+  Night: ['#0e1726', '#7cc6ff', '#ff9a3c', '#fff0c2'],
+  Paper: ['#f3ead7', '#3b3a4a', '#c2553a', '#1a1822'],
+  Amber: ['#1c1206', '#ffb000', '#b36a00', '#ffe2a0'],
+  Meadow: ['#c4cfa1', '#4d533c', '#8b956d', '#1f1f1f'],
+  Plain: ['#000000', '#ffffff', '#aaaaaa', '#555555'],
+};
+const parts = (colour) => [1, 3, 5].map((at) => parseInt(colour.slice(at, at + 2), 16));
+
+/**
+ * Mixes the picture that is shown with the new one. A dot goes on at once. When
+ * it goes off, `rest` of its light stays for the next frame. Many programs take
+ * things away and draw them again to move them, and this hides the flicker.
+ */
+function fade(shown, dots, colours, rest) {
+  for (let dot = 0, at = 0; dot < dots.length; dot++, at += 3) {
+    const value = dots[dot], colour = colours[value];
+    const keep = value === 0 ? rest : 0;
+    for (let i = 0; i < 3; i++) shown[at + i] = colour[i] + (shown[at + i] - colour[i]) * keep;
+  }
+}
+
+/**
+ * The size of the picture on the page: the largest one whose dots are all
+ * equally large. `sharpness` is how many pixels of the display one pixel of the page has.
+ */
+function fitScreen(width, height, sharpness) {
+  const room = Math.min(width / WIDTH, height / HEIGHT);
+  const pixels = Math.floor(room * sharpness); // of the display, for each dot
+  if (pixels === 0) return { width: WIDTH * room, height: HEIGHT * room };
+  return { width: WIDTH * pixels / sharpness, height: HEIGHT * pixels / sharpness };
+}
+
+/** Draws dots without any fading. */
+function drawDots(canvas, dots, colours) {
+  const context = canvas.getContext('2d'), image = context.createImageData(WIDTH, HEIGHT);
+  for (let dot = 0; dot < dots.length; dot++) image.data.set([...colours[dots[dot]], 255], dot * 4);
+  context.putImageData(image, 0, 0);
+}
+
+/** The picture of the running program. */
+class Screen {
+  constructor(canvas) {
+    this.context = canvas.getContext('2d');
+    this.image = this.context.createImageData(WIDTH, HEIGHT);
+    this.image.data.fill(255);
+    this.shown = new Float32Array(WIDTH * HEIGHT * 3);
+  }
+  /** `rest` is how much of the light stays, see `fade`. */
+  show(dots, colours, rest) {
+    const { shown, image: { data } } = this;
+    fade(shown, dots, colours, rest);
+    for (let from = 0, at = 0; from < shown.length; from += 3, at += 4) {
+      data[at] = shown[from];
+      data[at + 1] = shown[from + 1];
+      data[at + 2] = shown[from + 2];
+    }
+    this.context.putImageData(this.image, 0, 0);
+  }
+}
+return { COLOURS, parts, fade, fitScreen, drawDots, Screen };
+})();
+
+// src/app/debugger.js
+const module20 = (() => {
+const { hex } = module3;
+const { listing } = module17;
+const { $, make, press } = module18;
+const { parts } = module19;
+
+const ROWS = 15; // in the list of the program
+const BYTES = 128; // in the view of the memory
+const registers = Array.from({ length: 16 }, (_, at) => at);
+
+/** The side that shows what goes on inside the machine. `get` gives the session, and `changed` is called after a change by hand. */
+function createDebugger({ get, changed }) {
+  let top = null, follow = true; // the first place in the list
+  let memoryAt = 0, followI = true;
+  let before = {}, stamp = ''; // what was shown last
+
+  const boxes = new Map();
+  function box(parent, key, label, digits, wide = false) {
+    const input = make('input', { maxLength: digits, spellcheck: false, 'aria-label': label });
+    const name = make('span', {}, label), row = make('label', { className: `value${wide ? ' wide' : ''}` }, name, input);
+    input.addEventListener('change', () => {
+      const { machine } = get().player, value = parseInt(input.value, 16);
+      if (/^[\da-f]+$/i.test(input.value.trim())) {
+        if (typeof key === 'number') machine.v[key] = value; else machine[key] = Math.min(value, key === 'pc' || key === 'i' ? machine.last : 255);
+        get().player.history.mark();
+      }
+      changed();
+    });
+    input.addEventListener('focus', () => input.select());
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') input.blur(); });
+    parent.append(row);
+    boxes.set(key, { row, name, input, digits });
+  }
+  for (const at of registers) box($('registers'), at, `V${hex(at, 1)}`, 2);
+  for (const [key, label, digits] of [['pc', 'PC', 4], ['i', 'I', 4], ['delay', 'DT', 2], ['sound', 'ST', 2]]) box($('values'), key, label, digits, digits === 4);
+  const facts = Object.fromEntries(['Frame', 'Step', 'Calls'].map((label) => {
+    const value = make('b');
+    $('values').append(make('div', { className: 'value' }, make('span', {}, label), value));
+    return [label, value];
+  }));
+
+  const address = (text) => (/^(0x)?[\da-f]{1,4}$/i.test(text) ? parseInt(text.replace(/^0x/i, ''), 16) : null);
+  function goTo(input, use) {
+    input.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+      const wanted = input.value.trim();
+      const place = [...get().names ?? []].find(([, name]) => name === wanted)?.[0] ?? address(wanted);
+      if (place !== null) { use(place); input.value = ''; show(true); }
+    });
+  }
+  goTo($('list-at'), (at) => { top = at; follow = false; });
+  goTo($('memory-at'), (at) => { memoryAt = at; followI = false; });
+  $('follow').addEventListener('click', () => { follow = !follow; show(true); });
+  $('follow-i').addEventListener('click', () => { followI = !followI; show(true); });
+  $('listing').addEventListener('wheel', (e) => {
+    follow = false;
+    top = Math.max(0, (top ?? 0) + Math.sign(e.deltaY) * 6);
+    e.preventDefault();
+    show(true);
+  }, { passive: false });
+
+  function showList({ player, names }) {
+    const { machine, breakpoints } = player;
+    let rows = top === null ? [] : listing(machine, top, 0, ROWS, names);
+    if (follow && !rows.slice(0, -3).some(({ at }) => at === machine.pc)) {
+      rows = listing(machine, machine.pc, 4, ROWS - 4, names);
+      top = rows[0]?.at ?? 0;
+    }
+    $('listing').replaceChildren(...rows.flatMap(({ at, name, text, known, bytes }) => [
+      ...(name ? [make('div', { className: 'name' }, `${name}:`)] : []),
+      make('button', {
+        type: 'button', className: [at === machine.pc && 'now', breakpoints.has(at) && 'stop', !known && 'unknown'].filter(Boolean).join(' '),
+        'aria-pressed': String(breakpoints.has(at)), 'data-at': String(at),
+      }, make('span', {}, hex(at)), make('span', {}, bytes), make('span', {}, text)),
+    ]));
+  }
+  $('listing').addEventListener('click', (e) => {
+    const row = e.target.closest('button');
+    if (!row) return;
+    const at = Number(row.dataset.at), { breakpoints } = get().player;
+    if (!breakpoints.delete(at)) breakpoints.add(at);
+    show(true);
+    $('listing').querySelector(`[data-at="${at}"]`)?.focus();
+  });
+
+  function showMemory({ memory, i }) {
+    const from = Math.min(followI ? i & ~7 : memoryAt & ~7, memory.length - BYTES);
+    const lines = [];
+    for (let row = from; row < from + BYTES; row += 16) {
+      lines.push(make('i', {}, `${hex(row)}  `));
+      for (let at = row; at < row + 16; at++) lines.push(at === i ? make('b', {}, hex(memory[at], 2)) : hex(memory[at], 2), at % 8 === 7 && at < row + 15 ? '  ' : ' ');
+      lines.push('\n');
+    }
+    $('dump').replaceChildren(...lines);
+    const start = followI ? i : from, context = $('tile').getContext('2d'), image = context.createImageData(8, 16);
+    const [red, green, blue] = parts('#ffb454');
+    for (let dot = 0; dot < 128; dot++) if (memory[(start + (dot >> 3)) % memory.length] >> 7 - (dot & 7) & 1) image.data.set([red, green, blue, 255], dot * 4);
+    context.putImageData(image, 0, 0);
+  }
+
+  /** Shows the machine as it is now, if anything is new. */
+  function show(always = false) {
+    const session = get();
+    $('debugger-empty').hidden = !!session;
+    $('debugger-tools').hidden = !session;
+    if (!session) return;
+    const { player } = session, { machine } = player, still = !player.playing;
+    const now = `${session.number} ${machine.time} ${still}`;
+    if (now === stamp && !always) return;
+    if (now !== stamp && !still) before = {};
+    const shown = {};
+    for (const [key, { row, name, input, digits }] of boxes) {
+      const value = typeof key === 'number' ? machine.v[key] : machine[key];
+      shown[key] = value;
+      if (document.activeElement !== input || !still) input.value = hex(value, digits);
+      input.disabled = !still;
+      if (now !== stamp) row.className = `${row.className.replace(' new', '')}${still && key in before && before[key] !== value ? ' new' : ''}`;
+      if (typeof key !== 'number') continue;
+      const label = `V${hex(key, 1)}${session.registers?.has(key) ? ` ${session.registers.get(key)}` : ''}`;
+      if (name.textContent !== label) { name.textContent = label; name.title = label; }
+    }
+    before = shown;
+    stamp = now;
+    facts.Frame.textContent = machine.frame;
+    facts.Step.textContent = machine.time;
+    facts.Calls.textContent = machine.sp;
+    facts.Calls.parentElement.title = [...machine.stack.subarray(0, machine.sp)].map((at) => hex(at)).join(' ');
+    press($('follow'), follow);
+    press($('follow-i'), followI);
+    showList(session);
+    showMemory(machine);
+  }
+  return {
+    show,
+    /** For another program. */
+    reset() { top = null; follow = followI = true; before = {}; stamp = ''; },
+    /** After a step the place it came to has to be seen. */
+    look() { follow = true; },
+  };
+}
+return { createDebugger };
+})();
+
+// src/app/colourise.js
+const module21 = (() => {
+const { DIRECTIVES, INSTRUCTIONS } = module4;
+
+const WORDS = new Set([...INSTRUCTIONS, ...DIRECTIVES]);
+const PART = /(;.*)|("(?:[^"\\\n]|\\.)*"?|'\\?.')|((?<=\bpic[ \t]+)[.0-3]+|%[.#]+)|(\.?[a-z_]\w*[ \t]*:)|(0x[\da-f]+\b|[$#][\da-f]+\b|\b0b[01]+\b|\b\d+\b)|(\.?[a-z_]\w*)|(\[\s*i\s*\])/gi;
+const safe = (text) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+
+/** Source text as HTML, with a class for every kind of word. */
+function colourise(source) {
+  let out = '', from = 0;
+  for (const match of source.matchAll(PART)) {
+    const [all, aside, text, dots, place, number, name, square] = match;
+    const kind = aside !== undefined ? 'aside' : text !== undefined ? 'text' : dots !== undefined ? 'dots' : place !== undefined ? 'place' : number !== undefined ? 'number'
+      : square !== undefined || /^(v[\da-f]|i|dt|st)$/i.test(name) ? 'register' : WORDS.has(name.toUpperCase()) ? 'does' : null;
+    out += safe(source.slice(from, match.index));
+    out += kind ? `<i class="${kind}">${safe(all)}</i>` : safe(all);
+    from = match.index + all.length;
+  }
+  return out + safe(source.slice(from));
+}
+return { colourise };
+})();
+
+// src/app/editor.js
+const module22 = (() => {
+const { assemble } = module4;
+const { colourise } = module21;
+const { $, make, tell } = module18;
+
+const LINE = 20; // pixels, as in the style
+const REST = 250; // milliseconds without typing before the text is looked at
+
+const EMPTY = `; What it does
+
+start:    CLS
+          LD   V0, 28          ; where to draw
+          LD   V1, 12
+
+again:    LD   V2, K           ; wait for a key
+          LD   F, V2
+          CLS
+          DRW  V0, V1, 5
+          JP   again
+`;
+
+/** The side for writing programs. `run` gets { name, source, built }, `edited` is called when the text has to be kept. */
+function createEditor({ run, edited }) {
+  const source = $('source'), title = $('title');
+  let built = null, waits = 0, shown = 0; // how many lines have a number
+
+  function numbers() {
+    const count = source.value.split('\n').length, wrong = new Set(built?.errors.map(({ line }) => line));
+    $('lines').replaceChildren(...Array.from({ length: count }, (_, at) => (wrong.has(at + 1) ? make('b', {}, `${at + 1}\n`) : `${at + 1}\n`)));
+    shown = count;
+  }
+  function paint() {
+    $('colour').innerHTML = `${colourise(source.value)}\n`; // colourise makes the text safe
+    $('here').hidden = true;
+  }
+  function build() {
+    clearTimeout(waits);
+    waits = 0;
+    built = assemble(source.value);
+    numbers();
+    const { errors, bytes } = built;
+    tell('built', errors.length ? `${errors.length === 1 ? 'One mistake' : `${errors.length} mistakes`}` : `${bytes.length} bytes, ready to run`);
+    $('mistakes').replaceChildren(...errors.map(({ line, message }) => make('li', {}, make('button', { type: 'button', onclick: () => goToLine(line) }, `Line ${line}: ${message}`))));
+    $('mistakes').hidden = !errors.length;
+    $('run').disabled = $('export-program').disabled = errors.length > 0 || !bytes.length;
+    return built;
+  }
+  function goToLine(line) {
+    const lines = source.value.split('\n'), from = lines.slice(0, line - 1).join('\n').length + (line > 1 ? 1 : 0);
+    source.focus();
+    source.setSelectionRange(from, from + lines[line - 1].length);
+    reveal(line);
+  }
+  function reveal(line) {
+    const paper = $('paper'), y = (line - 1) * LINE;
+    if (y < paper.scrollTop + LINE || y > paper.scrollTop + paper.clientHeight - 3 * LINE) paper.scrollTop = y - paper.clientHeight / 2;
+  }
+
+  source.addEventListener('input', () => {
+    paint();
+    if (source.value.split('\n').length !== shown) numbers();
+    clearTimeout(waits);
+    waits = setTimeout(() => { build(); edited(); }, REST);
+  });
+  title.addEventListener('change', edited);
+  source.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); start(); }
+    if (e.key === 'Tab' && !e.shiftKey && !e.ctrlKey && !e.altKey) { // Shift and Tab still leaves the text
+      e.preventDefault();
+      const column = source.selectionStart - source.value.lastIndexOf('\n', source.selectionStart - 1) - 1;
+      type(' '.repeat(5 - column % 5));
+    }
+  });
+  /** Puts text in as if it were typed, so that the browser can take it back. */
+  function type(text) {
+    if (document.execCommand?.('insertText', false, text)) return;
+    source.setRangeText(text, source.selectionStart, source.selectionEnd, 'end');
+    source.dispatchEvent(new Event('input'));
+  }
+  function start() {
+    build();
+    if (!$('run').disabled) run({ name: name(), source: source.value, built });
+  }
+  $('run').addEventListener('click', start);
+  const name = () => title.value.trim() || 'My program';
+
+  function set(text) {
+    title.value = text.name;
+    source.value = text.source;
+    paint();
+    build();
+    $('paper').scrollTop = $('paper').scrollLeft = 0;
+    source.setSelectionRange(0, 0);
+  }
+  set({ name: 'My program', source: EMPTY });
+  return {
+    set,
+    get: () => ({ name: name(), source: source.value }),
+    empty: { name: 'My program', source: EMPTY },
+    build,
+    /** Marks the line where the program is, or none. */
+    mark(line) {
+      const { hidden, style } = $('here'), top = `${10 + (line - 1) * LINE}px`;
+      if (line ? !hidden && style.top === top : hidden) return;
+      $('here').hidden = !line;
+      if (line) { style.top = top; reveal(line); }
+    },
+  };
+}
+return { createEditor };
+})();
+
+// src/app/files.js
+const module23 = (() => {
+const { isMoment } = module16;
+
+/** Something the person can do nothing with. The message is meant for them. */
+class FileError extends Error {}
+
+const LARGEST = 0x10000 - 0x200; // program
+const LONGEST = 1_000_000; // source text
+
+/** What a file is: a program, the source text of one, or a saved moment. */
+function kindOf(name, bytes) {
+  const ending = (/\.([^.]*)$/.exec(name)?.[1] ?? '').toLowerCase();
+  if (isMoment(bytes)) return 'moment';
+  if (ending === 'zip' || (bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 3 && bytes[3] === 4)) throw new FileError('This is a ZIP file. Please unpack it first, and open the file inside.');
+  if (['gb', 'gbc', 'sgb'].includes(ending)) throw new FileError('This is a Game Boy game. This version of the page only plays CHIP-8 programs.');
+  if (ending === '8o') throw new FileError('This is source text for Octo, which has a language of its own. Export the program from Octo as .ch8, and open that.');
+  if (bytes.length === 0) throw new FileError('This file is empty.');
+  const isSource = ['asm', 'txt', 's', 'c8s', 'src'].includes(ending);
+  if (bytes.length > (isSource ? LONGEST : LARGEST)) throw new FileError('This file is too large for a CHIP-8 program.');
+  return isSource ? 'source' : 'program';
+}
+
+/** A file name that every system accepts. */
+const fileName = (name, ending) => `${name.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '-').replace(/^[.\s]+/, '') || 'program'}${ending}`;
+const withoutEnding = (name) => name.replace(/\.[^.]*$/, '') || name;
+
+function download(name, content) {
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([content], { type: 'application/octet-stream' }));
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+}
+
+function readBytes(file) {
+  return new Promise((done, failed) => {
+    const reader = new FileReader();
+    reader.onload = () => done(new Uint8Array(reader.result));
+    reader.onerror = () => failed(new FileError('This file could not be read.'));
+    reader.readAsArrayBuffer(file);
+  });
+}
+return { FileError, kindOf, fileName, withoutEnding, download, readBytes };
+})();
+
+// src/app/keys.js
+const module24 = (() => {
+/** The sixteen keys as they lie on the keypad, and where they are on a keyboard. */
+const KEYS = [
+  [0x1, 'Digit1', '1'], [0x2, 'Digit2', '2'], [0x3, 'Digit3', '3'], [0xc, 'Digit4', '4'],
+  [0x4, 'KeyQ', 'Q'], [0x5, 'KeyW', 'W'], [0x6, 'KeyE', 'E'], [0xd, 'KeyR', 'R'],
+  [0x7, 'KeyA', 'A'], [0x8, 'KeyS', 'S'], [0x9, 'KeyD', 'D'], [0xe, 'KeyF', 'F'],
+  [0xa, 'KeyZ', 'Z'], [0x0, 'KeyX', 'X'], [0xb, 'KeyC', 'C'], [0xf, 'KeyV', 'V'],
+].map(([key, code, label]) => ({ key, code, label }));
+
+/** Most programs steer with these. */
+const ARROWS = { ArrowUp: 0x5, ArrowDown: 0x8, ArrowLeft: 0x7, ArrowRight: 0x9, Space: 0x6 };
+
+const BY_CODE = new Map([...KEYS.map(({ key, code }) => [code, key]), ...Object.entries(ARROWS)]);
+/** The key for a place on the keyboard, whatever letter it has there. */
+const keyFor = (code) => BY_CODE.get(code);
+return { KEYS, ARROWS, keyFor };
+})();
+
+// src/app/note.js
+const module25 = (() => {
+// The line under the picture that says what has just happened, with a way back.
+const { $, tell } = module18;
+
+const STAYS = 20000; // milliseconds
+
+function createNote() {
+  let back = null, until = 0;
+  function clear() {
+    back = null;
+    tell('note-text', '');
+    $('note').hidden = $('undo').hidden = true;
+  }
+  $('undo').addEventListener('click', () => {
+    const undo = back;
+    clear();
+    undo();
+  });
+  return {
+    clear,
+    /** `undo` takes back what the text tells. */
+    say(text, undo = null) {
+      back = undo;
+      until = performance.now() + STAYS;
+      tell('note-text', text);
+      $('note').hidden = false;
+      $('undo').hidden = !undo;
+    },
+    look(now) { if (!$('note').hidden && now > until) clear(); },
+  };
+}
+return { createNote };
+})();
+
+// src/shared/history.js
+const module26 = (() => {
+/**
+ * Lets a machine go back in time.
+ *
+ * A machine does the same again when it starts from the same moment with the
+ * same wishes. So it is enough to keep a moment now and then and the wishes of
+ * every frame. To go back, the machine is put into the last moment before the
+ * goal and runs from there.
+ *
+ * The machine has: `time` in steps, `frame`, `atFrameStart`, `wish`, `step()`,
+ * `save()` and `load(moment)`. Its wish is only looked at when a frame begins.
+ */
+class History {
+  constructor(machine, { every = 60, keep = 36000 } = {}) {
+    Object.assign(this, { machine, every, keep });
+    this.moments = []; // { time, frame, moment }, in order
+    this.wishes = new Map(); // by frame
+    this.mark();
+  }
+
+  /** How many frames it can go back. */
+  get frames() { return this.machine.frame - this.moments[0].frame; }
+
+  /** Goes on by one step. What had come after this moment before is forgotten. */
+  step(wish) {
+    const { machine } = this;
+    if (machine.atFrameStart) {
+      this.wishes.set(machine.frame, wish);
+      if (machine.frame >= this.moments.at(-1).frame + this.every) this.mark();
+      machine.wish = wish;
+    }
+    machine.step();
+  }
+  /** Goes on to the end of the frame, or until the question is answered with yes. Tells which. */
+  runFrame(wish, question = null) {
+    do {
+      this.step(wish);
+      if (question?.()) return true;
+    } while (!this.machine.atFrameStart);
+    return false;
+  }
+
+  /** Keeps this moment. Needed after every change to the machine that it did not make itself. */
+  mark() {
+    const { machine, moments } = this;
+    moments.push({ time: machine.time, frame: machine.frame, moment: machine.save() });
+    while (moments.length > 1 && moments[1].frame <= machine.frame - this.keep) moments.shift();
+    for (const frame of this.wishes.keys()) if (frame < moments[0].frame) this.wishes.delete(frame); else break;
+  }
+
+  /** Goes back by some frames, or as far as it can. False if there is nothing before this moment. */
+  back(frames) {
+    const { machine } = this;
+    const goal = Math.max(this.moments[0].frame, machine.frame - frames);
+    const now = machine.time;
+    this.replay((kept) => kept.frame <= goal && (kept.frame < goal || this.isFrameStart(kept)), () => machine.frame < goal || !machine.atFrameStart);
+    this.forget();
+    return machine.time < now;
+  }
+  stepBack() {
+    if (this.machine.time <= this.moments[0].time) return false;
+    this.goTo(this.machine.time - 1);
+    return true;
+  }
+  goTo(time) {
+    this.replay((kept) => kept.time <= time, () => this.machine.time < time);
+    this.forget();
+  }
+
+  /** Goes to the last moment before this one for which the question is answered with yes. If there is none, nothing changes. */
+  findBack(question) {
+    const { machine, moments } = this;
+    const now = machine.save();
+    let end = machine.time;
+    for (let at = moments.length - 1; at >= 0; at--) {
+      if (moments[at].time >= end) continue;
+      machine.load(moments[at].moment);
+      let found = -1;
+      while (machine.time < end) {
+        if (question()) found = machine.time;
+        this.again();
+      }
+      if (found >= 0) { this.goTo(found); return true; }
+      end = moments[at].time;
+    }
+    machine.load(now);
+    return false;
+  }
+
+  isFrameStart({ moment }) { return moment.left === undefined || moment.left === 0; }
+  replay(fits, goesOn) {
+    const start = this.moments.findLast(fits) ?? this.moments[0];
+    this.machine.load(start.moment);
+    while (goesOn()) this.again();
+  }
+  /** One step as it was done before. */
+  again() {
+    const { machine } = this;
+    if (machine.atFrameStart) machine.wish = this.wishes.get(machine.frame);
+    machine.step();
+  }
+  /** Drops all that lies after this moment. */
+  forget() {
+    const { moments, machine } = this;
+    while (moments.length > 1 && moments.at(-1).time > machine.time) moments.pop();
+    for (const frame of [...this.wishes.keys()].reverse()) if (frame > machine.frame) this.wishes.delete(frame); else break;
+  }
+}
+return { History };
+})();
+
+// src/app/player.js
+const module27 = (() => {
+const { History } = module26;
+
+const FRAME = 1000 / 60;
+const MOST = 4; // frames to catch up at once
+const FAST = 8; // frames in place of one
+const PATIENCE = 600; // frames that a subroutine may take when it is stepped over
+
+/** Runs a machine at its own pace, and lets it be stopped, stepped and turned back. */
+class Player {
+  /** `heard` is called after every frame that has sound. */
+  constructor({ heard = () => {} } = {}) {
+    this.heard = heard;
+    this.machine = null;
+    this.history = null;
+    this.breakpoints = new Set();
+    this.playing = false;
+    this.rewinding = false;
+    this.fast = false;
+    this.keys = 0;
+    this.speed = 0;
+    this.owed = 0; // time that has gone by and has not been played
+  }
+
+  open(machine) {
+    this.machine = machine;
+    this.speed = machine.wish.speed;
+    this.keys = 0;
+    this.changed();
+    this.play();
+  }
+  close() { this.machine = this.history = null; this.playing = false; }
+  /** Begins a new history. Needed when the past could not be repeated any more. */
+  changed() { this.history = new History(this.machine); }
+  load(moment) { this.machine.load(moment); this.changed(); }
+
+  play() { this.playing = true; this.owed = 0; }
+  pause() { this.playing = false; }
+
+  /** Lets some milliseconds go by. */
+  tick(ms) {
+    if (!this.machine || (!this.playing && !this.rewinding)) return;
+    this.owed = Math.min(this.owed + ms, MOST * FRAME);
+    while (this.owed >= FRAME - 0.01) {
+      this.owed -= FRAME;
+      if (this.rewinding) this.history.back(2);
+      else if (this.playing) this.goOn();
+    }
+  }
+  goOn() {
+    for (let count = this.fast ? FAST : 1; count > 0; count--) {
+      if (this.run()) { this.pause(); return; }
+      if (!this.fast) this.heard(this.machine);
+    }
+  }
+
+  get wish() { return { keys: this.keys, speed: this.speed }; }
+  /** One frame, or less when a breakpoint or a problem comes. Tells whether one came. */
+  run() {
+    return this.history.runFrame(this.wish, this.breakpoints.size ? () => this.isAtBreakpoint() : null) || this.machine.stopped;
+  }
+  /** While the program waits for a key or for the picture it is at the same place in every frame, and only the first time counts. */
+  isAtBreakpoint() {
+    const { machine } = this;
+    return this.breakpoints.has(machine.pc) && !machine.waiting && !machine.drawReady;
+  }
+
+  step() { this.pause(); this.history.step(this.wish); }
+  frame() { this.pause(); this.run(); }
+  stepBack() { this.pause(); return this.history.stepBack(); }
+  frameBack() { this.pause(); return this.history.back(this.machine.atFrameStart ? 1 : 0); }
+  backToBreakpoint() { this.pause(); return this.history.findBack(() => this.isAtBreakpoint()); }
+
+  /** A step, but a subroutine counts as one. */
+  stepOver() {
+    const { machine } = this, { sp } = machine;
+    this.step();
+    if (machine.sp > sp) this.until(() => machine.sp <= sp);
+  }
+  stepOut() {
+    const { machine } = this, { sp } = machine;
+    this.pause();
+    if (sp > 0) this.until(() => machine.sp < sp); else this.step();
+  }
+  until(question) {
+    const end = this.machine.frame + PATIENCE;
+    while (this.machine.frame < end && !this.machine.stopped) {
+      if (this.history.runFrame(this.wish, () => question() || this.isAtBreakpoint())) return;
+    }
+  }
+}
+return { Player };
+})();
+
+// src/app/settings.js
+const module28 = (() => {
+const { guessMachine } = module6;
+const { MACHINES, WAITS } = module2;
+
+const FASTEST = 20000; // instructions in a frame
+
+const usual = (machine) => ({ machine, quirks: { ...MACHINES[machine].quirks }, speed: MACHINES[machine].speed });
+
+/** Settings that can be used, out of what a file or the browser gave. Null if there is no machine in them. */
+function cleanSettings(given) {
+  if (!Object.hasOwn(MACHINES, given?.machine ?? '')) return null;
+  const settings = usual(given.machine);
+  if (Number.isFinite(given.speed)) settings.speed = Math.min(FASTEST, Math.max(1, Math.round(given.speed)));
+  for (const [quirk, value] of Object.entries(settings.quirks)) {
+    const mine = given.quirks?.[quirk];
+    if (typeof mine === typeof value && (quirk !== 'waits' || Object.hasOwn(WAITS, mine))) settings.quirks[quirk] = mine;
+  }
+  return settings;
+}
+/** The settings for a program: those chosen before, or else the best guess. */
+const settingsFor = (rom, name, chosen = null) => cleanSettings(chosen) ?? usual(guessMachine(rom, name));
+return { FASTEST, usual, cleanSettings, settingsFor };
+})();
+
+// src/app/shelf.js
+const module29 = (() => {
+const { Chip8 } = module3;
+const { $, make } = module18;
+const { drawDots } = module19;
+
+const STILL = 200; // frames until the picture on a card
+
+/**
+ * Fills a shelf with cards. A card is { name, about, rom, settings }. The picture
+ * on it is the program itself after a few seconds, and it runs while the mouse or
+ * the focus is there.
+ */
+function fillShelf(shelf, cards, { colours, open, forget = null }) {
+  shelf.replaceChildren(...cards.map((card) => {
+    const canvas = make('canvas', { width: 128, height: 64 });
+    let machine;
+    const begin = () => {
+      machine = new Chip8(card.rom, card.settings);
+      for (let frame = 0; frame < STILL && !machine.stopped; frame++) machine.runFrame();
+      drawDots(canvas, machine.display, colours());
+    };
+    begin();
+    const button = make('button', { type: 'button', onclick: () => open(card) }, canvas, make('b', {}, card.name), make('span', {}, card.about));
+    let moving = 0;
+    const move = () => {
+      machine.runFrame();
+      drawDots(canvas, machine.display, colours());
+      moving = requestAnimationFrame(move);
+    };
+    const start = () => { if (!moving && !stays()) moving = requestAnimationFrame(move); };
+    const stop = () => { if (moving) { cancelAnimationFrame(moving); moving = 0; begin(); } };
+    button.addEventListener('pointerenter', start);
+    button.addEventListener('focus', start);
+    button.addEventListener('pointerleave', stop);
+    button.addEventListener('blur', stop);
+    const box = make('div', { className: 'card' }, button);
+    if (forget) box.append(make('button', { type: 'button', className: 'plain forget', 'aria-label': `Forget ${card.name}`, title: 'Forget this program', onclick: () => forget(card) }, '✕'));
+    return box;
+  }));
+}
+const stays = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches || $('home').hidden;
+return { fillShelf };
+})();
+
+// src/chip8/voice.js
+const module30 = (() => {
+const PATTERN_BITS = 128;
+const FADE = 0.002; // seconds to reach full loudness, so that nothing clicks
+const LOUD = 0.8;
+
+/** Turns what a CHIP-8 machine plays into samples, one frame at a time. */
+class Voice {
+  constructor(rate) {
+    this.rate = rate;
+    this.length = Math.round(rate / 60);
+    this.place = 0; // in the pattern, in bits
+    this.loudness = 0;
+  }
+
+  frame({ sounds, pattern, pitch }) {
+    const out = new Float32Array(this.length);
+    const speed = 4000 * 2 ** ((pitch - 64) / 48) / this.rate; // bits for each sample
+    const fade = 1 / (FADE * this.rate);
+    if (sounds && this.loudness === 0) this.place = 0;
+    for (let at = 0; at < out.length; at++) {
+      this.loudness = Math.min(1, Math.max(0, this.loudness + (sounds ? fade : -fade)));
+      if (this.loudness === 0) break;
+      out[at] = (this.average(pattern, speed) * 2 - 1) * this.loudness * LOUD;
+    }
+    return out;
+  }
+
+  /** How much of the next stretch of the pattern is 1. Averages keep high notes from sounding harsh. */
+  average(pattern, stretch) {
+    let sum = 0, rest = stretch;
+    while (rest > 0) {
+      const bit = Math.floor(this.place);
+      const part = Math.min(rest, bit + 1 - this.place);
+      if (pattern[bit >> 3] >> 7 - (bit & 7) & 1) sum += part;
+      rest -= part;
+      this.place = part === bit + 1 - this.place ? (bit + 1) % PATTERN_BITS : this.place + part;
+    }
+    return sum / stretch;
+  }
+}
+return { Voice };
+})();
+
+// src/app/sound.js
+const module31 = (() => {
+const { Voice } = module30;
+
+const AHEAD = 0.05; // seconds between now and the first sound, so that a late picture makes no gap
+const MOST = 0.15; // seconds of sound that may wait
+
+/** Hands the sound of the machine to the browser, one frame after the other. */
+class Sound {
+  /** `create` makes the AudioContext. That works only after a click or a key. */
+  constructor(create) {
+    this.create = create;
+    this.context = null;
+    this.next = 0; // when the sound that waits ends
+    this.volume = 0.5;
+  }
+
+  /** To be called when the person does something. */
+  wake() {
+    if (!this.context) {
+      try { this.context = this.create(); } catch { return; } // then there is no sound
+      this.gain = this.context.createGain();
+      this.gain.connect(this.context.destination);
+      this.voice = new Voice(this.context.sampleRate);
+      this.setVolume(this.volume);
+    }
+    if (this.context.state === 'suspended') this.context.resume();
+  }
+  setVolume(volume) {
+    this.volume = volume;
+    if (this.context) this.gain.gain.value = volume ** 2; // which the ear finds more even
+  }
+
+  /** The frame that the machine has just finished. */
+  hear(machine) {
+    const { context, voice } = this;
+    if (!context || context.state !== 'running') return;
+    const wasSilent = voice.loudness === 0, samples = voice.frame(machine), now = context.currentTime;
+    if (wasSilent && voice.loudness === 0) return;
+    if (this.next < now) this.next = now + AHEAD;
+    if (this.next > now + MOST) return; // the picture runs faster than the sound
+    const buffer = context.createBuffer(1, samples.length, context.sampleRate);
+    buffer.copyToChannel(samples, 0);
+    const source = context.createBufferSource();
+    source.buffer = buffer;
+    source.connect(this.gain);
+    source.start(this.next);
+    this.next += buffer.duration;
+  }
+  /** Lets a note end that would otherwise be cut off. */
+  rest() { this.hear({ sounds: false, pattern: new Uint8Array(16), pitch: 64 }); }
+}
+return { Sound };
+})();
+
+// src/app/store.js
+const module32 = (() => {
+// Keeps what is saved in the browser, from one visit to the next.
+
+const NAME = 'pocket-emulators', PART = 'kept';
+
+const answer = (request) => new Promise((done, failed) => {
+  request.onsuccess = () => done(request.result);
+  request.onerror = () => failed(request.error);
+});
+
+/**
+ * `browser` gives the indexedDB of the page. If that is missing, forbidden or
+ * full, everything is kept until the page is closed, and `lasting` tells so.
+ */
+function createStore(browser) {
+  const here = new Map(); // what the browser did not take; null for what it did not delete
+  let database = null, lasting = true;
+
+  function open() {
+    const request = browser().open(NAME, 1);
+    request.onupgradeneeded = () => request.result.createObjectStore(PART);
+    return answer(request);
+  }
+  /** Reads or writes; a write counts only when the browser has finished it. */
+  async function use(mode, action) {
+    try {
+      database ??= await open();
+      const transaction = database.transaction(PART, mode);
+      const finished = new Promise((done, failed) => { transaction.oncomplete = done; transaction.onabort = failed; });
+      const [result] = await Promise.all([answer(action(transaction.objectStore(PART))), finished]);
+      return { result };
+    } catch {
+      database = null; // to be opened again next time
+      lasting = false;
+      return null;
+    }
+  }
+  async function change(key, value, action) {
+    here.set(key, value);
+    if (!await use('readwrite', action) || here.get(key) !== value) return;
+    here.delete(key);
+    lasting = here.size === 0;
+  }
+  return {
+    get lasting() { return lasting; },
+    async get(key) {
+      if (here.has(key)) return here.get(key);
+      return (await use('readonly', (part) => part.get(key)))?.result ?? null;
+    },
+    /** The value is copied at once. */
+    put(key, value) {
+      const copy = structuredClone(value);
+      return change(key, copy, (part) => part.put(copy, key));
+    },
+    remove: (key) => change(key, null, (part) => part.delete(key)),
+  };
+}
+return { createStore };
+})();
+
+// src/app/main.js
+const module33 = (() => {
+const { Chip8 } = module3;
+const { assemble } = module4;
+const { guessMachine } = module6;
+const { decompile } = module7;
+const { MACHINES, QUIRKS, WAITS } = module2;
+const { PROGRAMS } = module14;
+const { crc32 } = module15;
+const { about, MomentError, pack, unpack } = module16;
+const { createDebugger } = module20;
+const { createEditor } = module22;
+const { download, FileError, fileName, kindOf, readBytes, withoutEnding } = module23;
+const { keyFor, KEYS } = module24;
+const { createNote } = module25;
+const { $, make, press, tell } = module18;
+const { COLOURS, drawDots, fitScreen, parts, Screen } = module19;
+const { Player } = module27;
+const { cleanSettings, FASTEST, settingsFor, usual } = module28;
+const { fillShelf } = module29;
+const { Sound } = module31;
+const { createStore } = module32;
+
+const CHIP8 = 'chip8'; // in saved moments
+const LEVEL_MACHINES = ['chip8', 'superchip', 'xochip'];
+const SLOTS = [1, 2, 3, 4];
+const RECENT = 12; // programs from files that are remembered
+const FLICKER = 0.5; // of the light that stays for a frame
+
+const store = createStore(() => window.indexedDB);
+const note = createNote();
+const sound = new Sound(() => new (window.AudioContext ?? window.webkitAudioContext)());
+const screen = new Screen($('screen'));
+
+/**
+ * What is played: { number, program, settings, player } and what is known about
+ * the source: names, registers, lines and source. Opening, restarting and loading
+ * make a new session, so the old one can be brought back.
+ */
+let session = null, sessions = 0, opening = 0;
+let slot = 1, moments = {}; // the saved moments of this program, by slot
+let looks = { colours: 'Night', smooth: true, volume: 50, muted: false };
+const palette = () => COLOURS[looks.colours].map(parts);
+
+async function kept(action) {
+  const result = await action;
+  $('storage-note').hidden = store.lasting;
+  return result;
+}
+const crcOf = (rom) => crc32(rom).toString(16).padStart(8, '0');
+
+// --- Programs ----------------------------------------------------------------------
+
+/** What the assembler knows about a program. */
+const known = ({ names, registers, lines }, source) => ({ names, registers, lines, source });
+
+function start(program, settings, flags = []) {
+  const player = new Player({ heard: (machine) => sound.hear(machine) });
+  player.open(new Chip8(program.rom, { ...settings, seed: Math.floor(Math.random() * 2 ** 31) + 1, flags }));
+  return { ...program.known, number: ++sessions, program, settings, player };
+}
+
+function use(next) {
+  const other = session?.program.crc !== next.program.crc;
+  letGo();
+  sound.rest();
+  session = next;
+  if (other) {
+    moments = {};
+    readSlots(next.program.crc);
+    inspector.reset();
+  }
+  const { program } = session;
+  $('name').textContent = program.name;
+  tell('about', program.about ?? '');
+  document.title = `${program.name}, Pocket emulators`;
+  $('no-program').hidden = true;
+  $('controls').hidden = false;
+  showSettings();
+  labelPad();
+  goHome(false);
+  drawn = -1;
+  $('screen').focus();
+}
+/** Takes the place of the program that runs, and offers the way back. */
+function replace(next, text) {
+  const before = session;
+  use(next);
+  if (before && text) note.say(text, () => use(before)); else note.clear();
+}
+
+/** `program` is { name, rom } and may have about, keys and known. */
+async function openProgram(program, settings = null) {
+  const mine = ++opening, crc = crcOf(program.rom);
+  const [chosen, flags] = await Promise.all([settings ? null : kept(store.get(`settings/${crc}`)), kept(store.get(`flags/${crc}`))]);
+  if (mine !== opening) return;
+  const right = settings ?? cleanSettings(chosen) ?? program.settings ?? settingsFor(program.rom, program.name);
+  replace(start({ ...program, crc }, right, flags ?? []), session && `${session.program.name} was closed.`);
+}
+
+const shelf = PROGRAMS.map(({ source, ...program }) => {
+  const built = assemble(source);
+  return { ...program, rom: built.bytes, crc: crcOf(built.bytes), known: known(built, source), settings: { ...usual(built.machine), speed: built.speed ?? MACHINES[built.machine].speed } };
+});
+const showShelf = () => fillShelf($('shelf'), shelf, { colours: palette, open: (card) => openProgram(card) });
+
+let recent = []; // { crc, name, rom, settings }
+function showRecent() {
+  $('recent').hidden = !recent.length;
+  fillShelf($('recent-cards'), recent.map((card) => ({ ...card, about: MACHINES[card.settings.machine].name })), {
+    colours: palette,
+    open: (card) => { remember(card); openProgram({ name: card.name, rom: card.rom }); },
+    forget: ({ crc, name }) => {
+      const before = recent;
+      changeRecent(recent.filter((card) => card.crc !== crc));
+      note.say(`${name} was taken from the list.`, () => changeRecent(before));
+    },
+  });
+}
+function changeRecent(list) {
+  recent = list;
+  showRecent();
+  kept(store.put('recent', recent));
+}
+const remember = ({ name, rom, settings = settingsFor(rom, name), crc = crcOf(rom) }) => changeRecent([{ name, rom, settings, crc }, ...recent.filter((card) => card.crc !== crc)].slice(0, RECENT));
+
+async function openFile(file) {
+  try {
+    const bytes = await readBytes(file), kind = kindOf(file.name, bytes), name = withoutEnding(file.name);
+    if (kind === 'moment') { openMoment(bytes); return; }
+    if (kind === 'source') { edit({ name, source: new TextDecoder().decode(bytes) }); return; }
+    const settings = settingsFor(bytes, file.name);
+    new Chip8(bytes, settings); // refuses what does not fit
+    remember({ name, rom: bytes, settings });
+    await openProgram({ name, rom: bytes, settings });
+  } catch (error) {
+    note.say(error instanceof FileError || error instanceof MomentError ? error.message : 'This file could not be opened.');
+  }
+}
+$('open').addEventListener('click', () => $('file').click());
+$('file').addEventListener('change', () => {
+  const [file] = $('file').files;
+  if (file) openFile(file);
+  $('file').value = ''; // the same file may be opened again
+});
+window.addEventListener('dragover', (e) => e.preventDefault());
+window.addEventListener('drop', (e) => {
+  e.preventDefault();
+  const [file] = e.dataTransfer.files;
+  if (file) openFile(file);
+});
+
+let resume = false; // whether the program goes on when it is shown again
+function goHome(home) {
+  if (home && !$('home').hidden) return;
+  $('home').hidden = !home;
+  $('player').hidden = home;
+  $('go-home').hidden = !session;
+  $('go-home').textContent = home ? `Back to ${session.program.name}` : 'All programs';
+}
+$('go-home').addEventListener('click', () => {
+  const home = $('home').hidden, { player } = session;
+  if (home) { resume = player.playing; pause(); } else if (resume) player.play();
+  goHome(home);
+  if (!home) $('screen').focus();
+});
+
+// --- Playing -----------------------------------------------------------------------
+
+function pause() {
+  if (session.player.playing) sound.rest();
+  session.player.pause();
+}
+const toggle = () => { if (session.player.playing) pause(); else session.player.play(); };
+$('pause').addEventListener('click', toggle);
+$('restart').addEventListener('click', restart);
+function restart() {
+  const { program, settings, player } = session;
+  replaceKeeping(start(program, { ...settings, speed: player.speed }, player.machine.flags), 'The program was started again.');
+}
+/** For a new session of the same program. */
+function replaceKeeping(next, text) {
+  next.player.breakpoints = session.player.breakpoints;
+  for (const part of ['names', 'registers', 'lines', 'source']) next[part] = session[part];
+  replace(next, text);
+}
+
+const held = new Map(); // what is held on the keyboard and on the pad: the key it stands for
+function press16(id, key) {
+  if (key === null) held.delete(id); else held.set(id, key);
+  if (session) session.player.keys = [...held.values()].reduce((all, one) => all | 1 << one, 0);
+}
+function letGo() {
+  held.clear();
+  if (session) Object.assign(session.player, { keys: 0, rewinding: false, fast: false });
+}
+/** A button that does something as long as it is held, by any pointer. */
+function whileHeld(button, begin, end) {
+  button.addEventListener('pointerdown', (e) => { button.setPointerCapture?.(e.pointerId); begin(`pointer ${e.pointerId}`); });
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) button.addEventListener(type, (e) => end(`pointer ${e.pointerId}`));
+}
+whileHeld($('rewind'), () => rewind(true), () => rewind(false));
+whileHeld($('fast'), () => { session.player.fast = true; }, () => { session.player.fast = false; });
+function rewind(on) {
+  if (on && !session.player.rewinding) sound.rest();
+  session.player.rewinding = on;
+}
+
+const pad = KEYS.map(({ key, label }) => {
+  const use16 = make('span'), button = make('button', { type: 'button', tabIndex: -1 }, make('b', {}, key.toString(16).toUpperCase()), use16, make('i', {}, label));
+  whileHeld(button, (id) => press16(id, key), (id) => press16(id, null));
+  $('pad').append(button);
+  return { key, button, use16 };
+});
+function labelPad() {
+  for (const { key, button, use16 } of pad) {
+    use16.textContent = session.program.keys?.[key] ?? '';
+    button.setAttribute('aria-label', `Key ${key.toString(16).toUpperCase()} ${use16.textContent}`.trim());
+  }
+}
+function showPad({ asked }, keys) {
+  for (const { key, button, use16 } of pad) {
+    const look = `${asked >> key & 1 || use16.textContent ? 'used' : ''} ${keys >> key & 1 ? 'held' : ''}`;
+    if (button.className !== look) button.className = look;
+  }
+}
+
+function stateOf({ player }) {
+  const { machine } = player;
+  if (player.rewinding) return player.history.frames > 0 ? 'Going back' : 'This is as far back as it goes';
+  if (machine.problem) return machine.problem;
+  if (machine.ended) return 'The program has ended.';
+  if (!player.playing) return player.isAtBreakpoint() ? 'Stopped at a breakpoint' : 'Paused';
+  if (player.fast) return 'Eight times as fast';
+  return machine.waiting ? 'The program waits for a key' : '';
+}
+
+// --- Machine and speed ----------------------------------------------------------------
+
+for (const [id, { name }] of Object.entries(MACHINES)) $('machine').append(make('option', { value: id }, name));
+for (const [quirk, text] of Object.entries(QUIRKS)) {
+  const box = make('input', { type: 'checkbox', id: `quirk-${quirk}` });
+  box.addEventListener('change', () => changeSettings({ quirks: { ...session.settings.quirks, [quirk]: box.checked } }));
+  $('quirks').append(make('label', { className: 'check' }, box, ` ${text}`));
+}
+const waits = make('select', { id: 'quirk-waits', 'aria-label': 'When sprites are drawn' }, ...Object.entries(WAITS).map(([value, text]) => make('option', { value }, text)));
+waits.addEventListener('change', () => changeSettings({ quirks: { ...session.settings.quirks, waits: waits.value } }));
+$('quirks').append(waits);
+
+const speedAt = (place) => Math.round(FASTEST ** (place / 100));
+function showSettings() {
+  const { settings: { machine, quirks }, player: { speed } } = session;
+  $('machine').value = machine;
+  $('machine-about').textContent = MACHINES[machine].about;
+  if (speedAt($('speed').value) !== speed) $('speed').value = 100 * Math.log(speed) / Math.log(FASTEST);
+  $('speed-text').textContent = `${speed} instruction${speed === 1 ? '' : 's'} in each frame, ${(speed * 60).toLocaleString('en')} a second`;
+  for (const quirk of Object.keys(QUIRKS)) $(`quirk-${quirk}`).checked = quirks[quirk];
+  waits.value = quirks.waits;
+}
+/** Another machine is another run of the program. The speed can change in between. */
+function changeSettings(change) {
+  const { program, settings, player } = session;
+  const next = { ...settings, speed: player.speed, ...change };
+  kept(store.put(`settings/${program.crc}`, next));
+  const isOther = next.machine !== settings.machine || JSON.stringify(next.quirks) !== JSON.stringify(settings.quirks);
+  if (isOther) replaceKeeping(start(program, next, player.machine.flags), 'The program was started again with this setting.');
+  else { session.settings = next; player.speed = next.speed; showSettings(); }
+}
+$('machine').addEventListener('change', () => changeSettings(usual($('machine').value)));
+$('speed').addEventListener('input', () => { session.player.speed = speedAt($('speed').value); showSettings(); });
+$('speed').addEventListener('change', () => changeSettings({ speed: speedAt($('speed').value) }));
+$('usual').addEventListener('click', () => {
+  const { program } = session;
+  changeSettings(program.settings ?? settingsFor(program.rom, program.name));
+  kept(store.remove(`settings/${program.crc}`));
+});
+
+// --- Saved moments ----------------------------------------------------------------------
+
+const time = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const slots = SLOTS.map((number) => {
+  const canvas = make('canvas', { width: 128, height: 64 }), button = make('button', { type: 'button', 'aria-label': `Slot ${number}`, onclick: () => { slot = number; showSlots(); } }, canvas, make('span', {}, String(number)));
+  $('slots').append(button);
+  return { number, canvas, button };
+});
+function showSlots() {
+  for (const { number, canvas, button } of slots) {
+    press(button, number === slot);
+    canvas.getContext('2d').clearRect(0, 0, 128, 64);
+    if (moments[number]) drawDots(canvas, moments[number].dots, palette());
+  }
+  $('slot-info').textContent = `Slot ${slot}: ${moments[slot] ? time.format(moments[slot].when) : 'empty'}`;
+  $('load').disabled = !moments[slot];
+}
+const slotKey = (crc, number) => `moment/${crc}/${number}`;
+async function readSlots(crc) {
+  const mine = moments;
+  showSlots();
+  for (const number of SLOTS) {
+    const moment = await kept(store.get(slotKey(crc, number)));
+    if (!(number in mine)) mine[number] = moment; // something may have been saved there meanwhile
+  }
+  if (mine === moments) showSlots();
+}
+function putMoment(crc, number, moment) {
+  if (crc === session.program.crc) moments[number] = moment;
+  kept(moment ? store.put(slotKey(crc, number), moment) : store.remove(slotKey(crc, number)));
+  showSlots();
+}
+function packed() {
+  const { program, settings, player } = session;
+  return pack(CHIP8, program.crc, player.machine.save(), { ...settings, speed: player.speed, name: program.name });
+}
+function saveMoment() {
+  const { program: { crc }, player } = session, number = slot, old = moments[number];
+  putMoment(crc, number, { bytes: packed(), dots: player.machine.display.slice(), when: Date.now() });
+  note.say(`Saved in slot ${number}.`, old && (() => putMoment(crc, number, old)));
+}
+function loadMoment() {
+  if (!moments[slot]) { note.say(`Slot ${slot} is empty.`); return; }
+  openMoment(moments[slot].bytes, `Slot ${slot} was loaded.`);
+}
+/** Opens a moment, together with its program if that is known. */
+function openMoment(bytes, text = 'The saved moment was loaded.') {
+  try {
+    const { machine, program: crc, note: given } = about(bytes), settings = cleanSettings(given);
+    if (machine !== CHIP8 || !settings) throw new MomentError('This file is not a saved moment of this page.');
+    const program = [session?.program, ...shelf, ...recent].find((one) => one?.crc === crc);
+    if (!program) throw new MomentError(`This moment belongs to ${given.name ?? 'another program'}. Open that program first, and then this file.`);
+    const next = start(program, settings);
+    next.player.load(unpack(bytes, machine, crc, next.player.machine.save()));
+    if (program === session?.program) replaceKeeping(next, text); else replace(next, text);
+  } catch (error) {
+    if (!(error instanceof MomentError)) throw error;
+    note.say(error.message);
+  }
+}
+$('save').addEventListener('click', saveMoment);
+$('load').addEventListener('click', loadMoment);
+$('save-file').addEventListener('click', () => download(fileName(session.program.name, '.pemu'), packed()));
+
+// --- Colours and sound --------------------------------------------------------------------
+
+for (const name of Object.keys(COLOURS)) $('colours').append(make('option', { value: name }, name));
+function showLooks() {
+  $('colours').value = looks.colours;
+  $('smooth').checked = looks.smooth;
+  $('volume').value = looks.volume;
+  press($('mute'), looks.muted);
+  [...$('swatch').children].forEach((part, at) => { part.style.background = COLOURS[looks.colours][at]; });
+  sound.setVolume(looks.muted ? 0 : looks.volume / 100);
+  drawn = -1;
+}
+function changeLooks(change) {
+  const recoloured = change.colours && change.colours !== looks.colours;
+  looks = { ...looks, ...change };
+  showLooks();
+  if (recoloured) { showShelf(); showRecent(); if (session) showSlots(); }
+  kept(store.put('looks', looks));
+}
+$('colours').addEventListener('change', () => changeLooks({ colours: $('colours').value }));
+$('smooth').addEventListener('change', () => changeLooks({ smooth: $('smooth').checked }));
+$('volume').addEventListener('input', () => changeLooks({ volume: Number($('volume').value), muted: false }));
+const mute = () => changeLooks({ muted: !looks.muted });
+$('mute').addEventListener('click', mute);
+for (const type of ['pointerdown', 'keydown']) window.addEventListener(type, () => sound.wake(), { capture: true });
+
+// --- The side -----------------------------------------------------------------------------
+
+const TABS = ['program', 'debugger', 'editor', 'guide'];
+function showTab(name) {
+  document.body.dataset.tab = name;
+  for (const tab of TABS) {
+    $(tab).hidden = tab !== name;
+    $(`tab-${tab}`).setAttribute('aria-selected', String(tab === name));
+  }
+  inspector.show(true);
+}
+for (const tab of TABS) $(`tab-${tab}`).addEventListener('click', () => showTab(tab));
+
+const inspector = createDebugger({ get: () => session, changed: () => { drawn = -1; inspector.show(true); } });
+/** Something that stops the program and moves it a little. */
+const move = (action) => () => {
+  if (!session || $('player').hidden) return;
+  if (session.player.playing) sound.rest();
+  session.player[action]();
+  drawn = -1;
+  inspector.look();
+  inspector.show(true);
+};
+const MOVES = { step: move('step'), 'step-back': move('stepBack'), 'step-over': move('stepOver'), 'step-out': move('stepOut'), 'frame-on': move('frame'), 'frame-back': move('frameBack') };
+MOVES['point-back'] = () => {
+  if (!session.player.breakpoints.size) { note.say('There is no breakpoint yet. Click a line of the program to make one.'); return; }
+  move('backToBreakpoint')();
+  if (!session.player.isAtBreakpoint()) note.say('No breakpoint was reached before this moment.');
+};
+for (const [id, action] of Object.entries(MOVES)) $(id).addEventListener('click', action);
+
+const editor = createEditor({
+  edited: () => kept(store.put('draft', editor.get())),
+  run({ name, source, built }) {
+    const rom = built.bytes, machine = built.machine ?? (built.level ? LEVEL_MACHINES[built.level] : guessMachine(rom));
+    const settings = { ...usual(machine), speed: built.speed ?? MACHINES[machine].speed };
+    openProgram({ name, rom, settings, known: known(built, source) }, built.machine ? settings : null);
+  },
+});
+/** Puts a text into the editor, and offers the way back to the one before. */
+function edit(text) {
+  const before = editor.get();
+  showTab('editor');
+  if (before.source === text.source) return;
+  editor.set(text);
+  kept(store.put('draft', text));
+  if (before.source !== editor.empty.source) note.say('The text that was in the editor was replaced.', () => { editor.set(before); kept(store.put('draft', before)); });
+}
+$('new-text').addEventListener('click', () => edit(editor.empty));
+$('export-text').addEventListener('click', () => { const { name, source } = editor.get(); download(fileName(name, '.asm'), source); });
+$('export-program').addEventListener('click', () => { const { errors, bytes } = editor.build(); if (!errors.length) download(fileName(editor.get().name, '.ch8'), bytes); });
+$('to-editor').addEventListener('click', () => {
+  const { program: { name, rom }, player: { machine: { level } } } = session;
+  const source = session.source ?? decompile(rom, level);
+  if (!session.source) Object.assign(session, known(assemble(source), source));
+  edit({ name, source });
+});
+
+// --- Keys -----------------------------------------------------------------------------------
+
+const DO = {
+  KeyP: toggle, KeyM: mute, KeyK: saveMoment, KeyL: loadMoment,
+  F10: MOVES.step, F9: MOVES['step-back'], F8: MOVES['step-over'], Period: MOVES['frame-on'], Comma: MOVES['frame-back'],
+};
+const REPEATS = new Set(['F10', 'F9', 'F8', 'Period', 'Comma']);
+const HOLD = { Backspace: (on) => rewind(on), KeyG: (on) => { session.player.fast = on; } };
+/** Whether the element that has the focus needs the key for itself. */
+function isTaken({ target, code }) {
+  if (/^F\d/.test(code)) return false;
+  if (target.closest?.('textarea, select, input:not([type="range"], [type="checkbox"])')) return true;
+  if (target.closest?.('input[type="range"]')) return /^(Arrow|Page|Home|End)/.test(code);
+  return !!target.closest?.('button, summary, input') && /^(Space|Enter)$/.test(code);
+}
+window.addEventListener('keydown', (e) => {
+  if (!session || $('player').hidden || e.ctrlKey || e.metaKey || e.altKey || isTaken(e)) return;
+  const key = keyFor(e.code);
+  if (key !== undefined) press16(e.code, key);
+  else if (HOLD[e.code]) HOLD[e.code](true);
+  else if (DO[e.code]) { if (!e.repeat || REPEATS.has(e.code)) DO[e.code](); }
+  else return;
+  e.preventDefault();
+});
+window.addEventListener('keyup', (e) => {
+  if (!session) return;
+  press16(e.code, null);
+  HOLD[e.code]?.(false);
+});
+window.addEventListener('blur', letGo);
+// After the mouse the keys go to the program again. `detail` is 0 for a click from the keyboard.
+document.addEventListener('click', (e) => {
+  if (session && !$('player').hidden && e.detail > 0 && e.target.closest('button, input[type="range"], input[type="checkbox"]') && !e.target.closest('#mistakes')) $('screen').focus();
+});
+for (const id of ['machine', 'colours', 'quirk-waits']) $(id).addEventListener('change', () => { if (session && !$('player').hidden) $('screen').focus(); });
+
+// --- Every picture of the display -------------------------------------------------------------
+
+let last = null, drawn = -1, drawnFrame = 0; // the time of the picture on the page, or -1 if something else has changed
+function draw() {
+  const { player } = session, { machine } = player;
+  if (machine.time === drawn) return;
+  const flows = drawn >= 0 && player.playing && !player.rewinding && looks.smooth;
+  screen.show(machine.display, palette(), flows ? FLICKER ** (machine.frame - drawnFrame) : 0);
+  drawn = machine.time;
+  drawnFrame = machine.frame;
+}
+function resize() {
+  const room = $('stage').getBoundingClientRect(), { width, height } = fitScreen(room.width, room.height, window.devicePixelRatio || 1);
+  $('screen').style.width = `${width}px`;
+  $('screen').style.height = `${height}px`;
+}
+function frame(now) {
+  const passed = now - (last ?? now);
+  last = now;
+  note.look(now);
+  if (session && !$('player').hidden) {
+    const { player, program } = session, { machine } = player, wasPlaying = player.playing;
+    resize();
+    player.tick(passed);
+    if (wasPlaying && !player.playing) { sound.rest(); drawn = -1; }
+    draw();
+    showPad(machine, player.keys);
+    const state = stateOf(session);
+    if ($('state').textContent !== state) $('state').textContent = state;
+    $('state').className = machine.problem ? 'warning' : '';
+    $('pause').textContent = player.playing ? 'Pause' : 'Continue';
+    $('pause').disabled = machine.stopped;
+    if (machine.flagsChanged) { machine.flagsChanged = false; kept(store.put(`flags/${program.crc}`, [...machine.flags])); }
+    if (!$('debugger').hidden && (!player.playing || machine.frame % 6 === 0)) inspector.show();
+    if (!$('editor').hidden) editor.mark(!player.playing && session.source === $('source').value ? session.lines?.get(machine.pc) : undefined);
+  }
+  requestAnimationFrame(frame);
+}
+
+async function begin() {
+  showLooks();
+  const [savedLooks, draft, list] = await Promise.all(['looks', 'draft', 'recent'].map((key) => kept(store.get(key))));
+  if (savedLooks && savedLooks.colours in COLOURS) { looks = { ...looks, ...savedLooks }; showLooks(); }
+  if (typeof draft?.source === 'string') editor.set(draft);
+  recent = (list ?? []).map((card) => ({ ...card, settings: cleanSettings(card.settings) ?? settingsFor(card.rom, card.name) }));
+  showShelf();
+  showRecent();
+  requestAnimationFrame(frame);
+}
+begin();
+return {  };
+})();
+
+</script>
+</body>
+</html>

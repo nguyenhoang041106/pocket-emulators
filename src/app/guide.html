@@ -1,0 +1,87 @@
+    <h2>Guide</h2>
+    <p>CHIP-8 is a small machine from 1977 that never existed as a real chip. Programs for it still work because every computer can pretend to be one. This page does that. It works without the internet and sends nothing anywhere.</p>
+    <h3>Playing</h3>
+    <dl>
+      <dt><kbd>1</kbd> to <kbd>V</kbd></dt><dd>The sixteen keys, as they are shown under the picture. The bright ones are those that the program has asked for.</dd>
+      <dt><kbd>↑</kbd> <kbd>↓</kbd> <kbd>←</kbd> <kbd>→</kbd></dt><dd>The same as 5, 8, 7 and 9, which most games use to steer</dd>
+      <dt><kbd>Space</kbd></dt><dd>The same as 6</dd>
+      <dt><kbd>P</kbd></dt><dd>Pause, and go on</dd>
+      <dt><kbd>Backspace</kbd></dt><dd>Go back in time while you hold it, up to ten minutes</dd>
+      <dt><kbd>G</kbd></dt><dd>Eight times as fast while you hold it</dd>
+      <dt><kbd>K</kbd> <kbd>L</kbd></dt><dd>Save this moment in the chosen slot, and load it</dd>
+      <dt><kbd>M</kbd></dt><dd>Sound off and on</dd>
+    </dl>
+    <h3>Your own programs</h3>
+    <p>Open files that end in <b>.ch8</b>, <b>.c8</b>, <b>.sc8</b> or <b>.xo8</b>, or drop them on the page. There are four kinds of machine, and a file does not say which one it is for. The page guesses from the instructions in it. If a game looks wrong, runs too fast or does not react:</p>
+    <ul>
+      <li>change the speed first. A file never tells it, and no page can know.</li>
+      <li>try another machine. SUPER-CHIP and the original disagree about a few instructions.</li>
+      <li>as a last step, open the details under the speed and change them one at a time.</li>
+    </ul>
+    <p>The page remembers what you chose for each program.</p>
+    <h3>Looking inside</h3>
+    <dl>
+      <dt><kbd>F10</kbd></dt><dd>One instruction</dd>
+      <dt><kbd>F9</kbd></dt><dd>One instruction back</dd>
+      <dt><kbd>F8</kbd></dt><dd>One instruction, and a whole subroutine counts as one</dd>
+      <dt><kbd>.</kbd> <kbd>,</kbd></dt><dd>One frame on, and back. A frame is a 60th of a second.</dd>
+    </dl>
+    <p>Click a line of the program to stop there. You can also type a new value into a register while the program is paused. Going back works from there as well.</p>
+    <h3>Writing programs</h3>
+    <p>The editor reads one instruction for each line. Every program that comes with the page can be opened there and changed. A program from a file is turned back into text, but its names and comments are lost for good.</p>
+    <pre>speed = 3               ; a number with a name
+x     = V0              ; a register with a name
+
+start:   LD   x, 0      ; start: is a place
+.loop:   ADD  x, speed  ; .loop belongs to start
+         JP   .loop
+
+ball:    DB   %.##..... ; dots, 1 or 0 for each
+         DB   0x60, 'A', "text"</pre>
+    <table>
+      <tr><td>CLS</td><td>Clear the picture</td></tr>
+      <tr><td>LD Vx, 5<br>LD Vx, Vy</td><td>Put a value into a register</td></tr>
+      <tr><td>ADD Vx, 5</td><td>Add a number, without changing VF</td></tr>
+      <tr><td>ADD SUB SUBN</td><td>Vx + Vy, Vx − Vy and Vy − Vx. VF tells about the carry.</td></tr>
+      <tr><td>OR AND XOR</td><td>The bits of two registers together</td></tr>
+      <tr><td>SHR SHL</td><td>Move the bits by one. The bit that falls out goes to VF.</td></tr>
+      <tr><td>RND Vx, 7</td><td>A random number, here from 0 to 7</td></tr>
+      <tr><td>JP CALL RET</td><td>Jump, call a subroutine, and come back</td></tr>
+      <tr><td>SE SNE</td><td>Skip the next instruction if equal, or if not</td></tr>
+      <tr><td>SKP SKNP</td><td>Skip it if the key in Vx is held, or if not</td></tr>
+      <tr><td>LD Vx, K</td><td>Wait for a key</td></tr>
+      <tr><td>LD I, place</td><td>Where to read and write</td></tr>
+      <tr><td>ADD I, Vx</td><td>Move that on</td></tr>
+      <tr><td>DRW Vx, Vy, 5</td><td>Draw 5 rows from I. VF tells whether something was hit.</td></tr>
+      <tr><td>LD F, Vx</td><td>I to the picture of a digit</td></tr>
+      <tr><td>LD B, Vx</td><td>The three decimal digits of Vx to I</td></tr>
+      <tr><td>LD [I], Vx<br>LD Vx, [I]</td><td>V0 to Vx into the memory, and back</td></tr>
+      <tr><td>LD DT, Vx<br>LD Vx, DT</td><td>The timer. It loses 1 in every frame.</td></tr>
+      <tr><td>LD ST, Vx</td><td>Make a sound for that many frames</td></tr>
+    </table>
+    <p>For the SUPER-CHIP and the XO-CHIP:</p>
+    <table>
+      <tr><td>HIGH LOW</td><td>The large picture of 128 by 64, or the small one</td></tr>
+      <tr><td>SCD 4 SCL SCR</td><td>Move the picture down, left and right</td></tr>
+      <tr><td>DRW Vx, Vy, 0</td><td>Draw 16 by 16 dots</td></tr>
+      <tr><td>LD HF, Vx</td><td>I to the picture of a large digit</td></tr>
+      <tr><td>LD R, Vx<br>LD Vx, R</td><td>Registers that stay when the program ends, for a high score</td></tr>
+      <tr><td>EXIT</td><td>End the program</td></tr>
+      <tr><td>PLANE 3</td><td>XO-CHIP: draw into plane 1, 2, or 3 for both</td></tr>
+      <tr><td>SCU 4</td><td>XO-CHIP: move the picture up</td></tr>
+      <tr><td>SAVE V2-V5<br>LOAD V2-V5</td><td>XO-CHIP: some registers into the memory, and back</td></tr>
+      <tr><td>LD I, LONG x</td><td>XO-CHIP: a place anywhere in 64 KB</td></tr>
+      <tr><td>AUDIO<br>PITCH Vx</td><td>XO-CHIP: a sound of 128 bits, and how high it is</td></tr>
+    </table>
+    <p>These lines are for the editor and not for the machine:</p>
+    <table>
+      <tr><td>MACHINE chip8</td><td>Or superchip, hp48 or xochip</td></tr>
+      <tr><td>SPEED 30</td><td>Instructions in each frame</td></tr>
+      <tr><td>DB DW DS</td><td>Bytes, words of two bytes, and empty space</td></tr>
+      <tr><td>PIC ..1331..</td><td>A row of 8 or 16 dots in four colours, for XO-CHIP pictures in both planes</td></tr>
+      <tr><td>ORG ALIGN</td><td>Go on at a place, or at the next multiple</td></tr>
+    </table>
+    <h3>Where things are kept</h3>
+    <p>Saved moments, settings and the text in the editor stay in this browser on this computer. Clearing the browser's data deletes them, and some browsers lose them when this page is moved to another folder. Save what you care about to a file. Dropping that file on the page brings it back.</p>
+    <h3>Game Boy</h3>
+    <p>This version plays CHIP-8 only.</p>

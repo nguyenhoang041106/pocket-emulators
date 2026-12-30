@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pocket emulators</title>
+<style>
+/* STYLE */
+</style>
+</head>
+<body data-tab="program">
+<main>
+  <header id="top">
+    <h1>Pocket emulators</h1>
+    <button id="go-home" type="button" class="plain" hidden>All programs</button>
+    <button id="open" type="button" class="plain">Open a file</button>
+    <input id="file" type="file" hidden>
+  </header>
+
+  <div id="home">
+    <h2>Programs that come with it</h2>
+    <div id="shelf" class="cards"></div>
+    <div id="recent" hidden>
+      <h2>Opened before</h2>
+      <div id="recent-cards" class="cards"></div>
+    </div>
+    <p class="quiet">Drop a CHIP-8 program anywhere on this page to play it, or write your own in the editor.</p>
+  </div>
+
+  <div id="player" hidden>
+    <div id="stage"><canvas id="screen" width="128" height="64" tabindex="0" role="img" aria-label="The picture of the program"></canvas></div>
+    <p id="state" role="status"></p>
+    <div id="below">
+      <div id="transport">
+        <button id="pause" type="button" title="Key P">Pause</button>
+        <button id="rewind" type="button" class="plain" title="Hold the Backspace key">Rewind</button>
+        <button id="fast" type="button" class="plain" title="Hold the G key">Fast</button>
+        <button id="restart" type="button" class="plain">Restart</button>
+      </div>
+      <div id="pad" role="group" aria-label="The sixteen keys"></div>
+    </div>
+  </div>
+
+  <p id="note" role="status" hidden><span id="note-text"></span> <button id="undo" type="button" class="plain" hidden>Undo</button></p>
+</main>
+
+<aside>
+  <div id="tabs" role="tablist" aria-label="Side">
+    <button id="tab-program" type="button" role="tab" aria-controls="program" aria-selected="true">Program</button>
+    <button id="tab-debugger" type="button" role="tab" aria-controls="debugger" aria-selected="false">Debugger</button>
+    <button id="tab-editor" type="button" role="tab" aria-controls="editor" aria-selected="false">Editor</button>
+    <button id="tab-guide" type="button" role="tab" aria-controls="guide" aria-selected="false">Guide</button>
+  </div>
+
+  <div id="program" role="tabpanel" aria-labelledby="tab-program">
+    <p id="storage-note" class="warning" hidden>This browser does not keep anything for this page. Save what you need to a file before you close it.</p>
+    <div id="no-program">
+      <h2>No program is running</h2>
+      <p>Choose one on the left, open a file of your own, or write one in the editor.</p>
+    </div>
+    <div id="controls" hidden>
+      <section>
+        <h2 id="name"></h2>
+        <p id="about" hidden></p>
+        <button id="to-editor" type="button" class="plain">Show it in the editor</button>
+      </section>
+      <section>
+        <h3>Saved moments</h3>
+        <div id="slots" role="group" aria-label="Saved moments"></div>
+        <p id="slot-info" class="quiet"></p>
+        <div class="row">
+          <button id="save" type="button" title="Key K">Save</button>
+          <button id="load" type="button" title="Key L" disabled>Load</button>
+          <button id="save-file" type="button" class="plain">To a file</button>
+        </div>
+      </section>
+      <section>
+        <h3><label for="machine">Machine</label></h3>
+        <select id="machine"></select>
+        <p id="machine-about" class="quiet"></p>
+        <h3><label for="speed">Speed</label></h3>
+        <input id="speed" type="range" min="0" max="100" step="0.1">
+        <p id="speed-text" class="quiet"></p>
+        <details>
+          <summary>Details in which machines differ</summary>
+          <div id="quirks"></div>
+        </details>
+        <button id="usual" type="button" class="plain">Back to the usual settings</button>
+      </section>
+    </div>
+    <section id="looks">
+      <h3><label for="colours">Colours</label></h3>
+      <div class="pair"><select id="colours"></select><span id="swatch" aria-hidden="true"><i></i><i></i><i></i><i></i></span></div>
+      <label class="check"><input id="smooth" type="checkbox" checked> Soften flicker</label>
+      <h3><label for="volume">Sound</label></h3>
+      <div class="pair"><input id="volume" type="range" min="0" max="100" value="50"><button id="mute" type="button" class="plain" aria-pressed="false" title="Key M">Mute</button></div>
+    </section>
+  </div>
+
+  <div id="debugger" role="tabpanel" aria-labelledby="tab-debugger" hidden>
+    <p id="debugger-empty">Start a program to look inside it.</p>
+    <div id="debugger-tools" hidden>
+      <div class="tools">
+        <button id="step-back" type="button" class="plain" title="F9">Step back</button>
+        <button id="step" type="button" title="F10">Step</button>
+        <button id="step-over" type="button" class="plain" title="F8, a call counts as one step">Over</button>
+        <button id="step-out" type="button" class="plain" title="To the end of this subroutine">Out</button>
+        <button id="frame-back" type="button" class="plain" title="Key ,">Frame back</button>
+        <button id="frame-on" type="button" class="plain" title="Key .">Frame</button>
+        <button id="point-back" type="button" class="plain" title="To the last breakpoint before now">Back to breakpoint</button>
+      </div>
+      <div id="registers"></div>
+      <div id="values"></div>
+      <div class="pair">
+        <h3>Program</h3>
+        <button id="follow" type="button" class="plain" aria-pressed="true">Follow PC</button>
+        <input id="list-at" class="hex" size="6" spellcheck="false" aria-label="Show the program from this address" placeholder="Go to">
+      </div>
+      <div id="listing"></div>
+      <p class="quiet">Click a line to stop the program there. Click it again to take the breakpoint away.</p>
+      <div class="pair">
+        <h3>Memory</h3>
+        <button id="follow-i" type="button" class="plain" aria-pressed="true">Follow I</button>
+        <input id="memory-at" class="hex" size="6" spellcheck="false" aria-label="Show the memory from this address" placeholder="Go to">
+      </div>
+      <div id="memory"><pre id="dump"></pre><canvas id="tile" width="8" height="16" role="img" aria-label="The first 16 bytes as a picture"></canvas></div>
+    </div>
+  </div>
+
+  <div id="editor" role="tabpanel" aria-labelledby="tab-editor" hidden>
+    <div class="tools">
+      <button id="run" type="button" title="Ctrl and Enter">Run</button>
+      <button id="new-text" type="button" class="plain">New</button>
+      <button id="export-text" type="button" class="plain">Save the text</button>
+      <button id="export-program" type="button" class="plain">Save as .ch8</button>
+    </div>
+    <input id="title" aria-label="Name of the program" maxlength="60" spellcheck="false">
+    <div id="paper"><pre id="lines" aria-hidden="true"></pre><div id="sheet"><i id="here" hidden></i><pre id="colour" aria-hidden="true"></pre><textarea id="source" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off" aria-label="Source text"></textarea></div></div>
+    <p id="built" class="quiet" role="status"></p>
+    <ul id="mistakes"></ul>
+  </div>
+
+  <article id="guide" role="tabpanel" aria-labelledby="tab-guide" hidden>
+<!-- GUIDE -->
+  </article>
+</aside>
+<script>
+/* CODE */
+</script>
+</body>
+</html>
