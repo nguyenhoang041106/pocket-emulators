@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { assemble } from '../src/chip8/assembler.js';
 import { decompile, describe } from '../src/chip8/disassembler.js';
+import { Chip8 } from '../src/chip8/chip8.js';
+import { walk } from '../src/chip8/walk.js';
 import { guessMachine } from '../src/chip8/detect.js';
 
 const hex = (bytes) => Buffer.from(bytes).toString('hex');
@@ -40,6 +42,30 @@ test('a description leaves alone what the machine does not know', () => {
   assert.equal(says(0xf301, 1), 'DW 0xF301');
   assert.equal(says(0x812a, 2), 'DW 0x812A');
   assert.equal(says(0xd01f, 0), 'DRW V0, V1, 15');
+});
+
+test('a description knows exactly the instructions that the machine carries out', () => {
+  for (const [level, machine] of [[0, 'chip8'], [1, 'superchip'], [2, 'xochip']]) {
+    for (let word = 0; word < 65536; word++) {
+      if (word < 0x1000 && word > 0xff) continue; // machine code: it has a description, but nothing can carry it out
+      if (word >> 12 === 15 && (word & 255) === 1 && word > 0xf3ff) continue; // there are only two planes, and the machine looks at no more
+      const { known } = describe(Uint8Array.from([word >> 8, word & 255, 0, 0]), 0, level);
+      const m = new Chip8(Uint8Array.from([0x22, 0x02, word >> 8, word & 255]), { machine, speed: 9 });
+      m.step(); m.step(); // in a subroutine, so that it can also return
+      assert.equal(m.problem === '', known, `${machine} ${word.toString(16)}`);
+    }
+  }
+});
+test('descriptions in full', () => {
+  const says = (word) => describe(Uint8Array.from([word >> 8, word & 255, 0x12, 0x34]), 0, 2).text;
+  const all = {
+    '00E0': 'CLS', '00EE': 'RET', '0123': 'SYS 0x123', '00C4': 'SCD 4', '00D4': 'SCU 4', '00FB': 'SCR', '00FC': 'SCL', '00FD': 'EXIT', '00FE': 'LOW', '00FF': 'HIGH',
+    1234: 'JP 0x234', 2234: 'CALL 0x234', '3A09': 'SE VA, 9', '4A0A': 'SNE VA, 0x0A', '5AB0': 'SE VA, VB', '5AB2': 'SAVE VA - VB', '5AB3': 'LOAD VA - VB', '6AFF': 'LD VA, 0xFF', '7A01': 'ADD VA, 1',
+    '8AB0': 'LD VA, VB', '8AB1': 'OR VA, VB', '8AB2': 'AND VA, VB', '8AB3': 'XOR VA, VB', '8AB4': 'ADD VA, VB', '8AB5': 'SUB VA, VB', '8AB6': 'SHR VA, VB', '8AB7': 'SUBN VA, VB', '8ABE': 'SHL VA, VB', '9AB0': 'SNE VA, VB',
+    A234: 'LD I, 0x234', B234: 'JP V0, 0x234', CA07: 'RND VA, 7', DAB5: 'DRW VA, VB, 5', EA9E: 'SKP VA', EAA1: 'SKNP VA', F000: 'LD I, LONG 0x1234', F201: 'PLANE 2', F002: 'AUDIO',
+    FA07: 'LD VA, DT', FA0A: 'LD VA, K', FA15: 'LD DT, VA', FA18: 'LD ST, VA', FA1E: 'ADD I, VA', FA29: 'LD F, VA', FA30: 'LD HF, VA', FA33: 'LD B, VA', FA3A: 'PITCH VA', FA55: 'LD [I], VA', FA65: 'LD VA, [I]', FA75: 'LD R, VA', FA85: 'LD VA, R',
+  };
+  for (const [code, text] of Object.entries(all)) assert.equal(says(Number.parseInt(code, 16)), text, code);
 });
 
 test('names for places, numbers and registers', () => {
@@ -130,5 +156,33 @@ test('the machine is guessed from the instructions the program can reach', () =>
   assert.equal(guess('cls\nx: jp x', 'game.sc8'), 'superchip');
   assert.equal(guess('cls\nx: jp x', 'GAME.XO8'), 'xochip');
   assert.equal(guess('x: jp x\nds 4000'), 'xochip');
+  assert.equal(guess('x: jp x\nds 3582'), 'chip8', 'as large as it can be');
+  assert.equal(guess('x: jp x\nds 3583'), 'xochip');
   assert.equal(guess('high\nplane 2\nx: jp x'), 'xochip');
+});
+test('every single instruction leads to the first machine that has it', () => {
+  const machines = ['chip8', 'superchip', 'xochip'];
+  const guess = (...words) => guessMachine(Uint8Array.from(words.flatMap((word) => [word >> 8, word & 255])));
+  for (let word = 0; word < 65536; word++) {
+    if (word < 0x1000 && word > 0xff) continue;
+    const large = word >> 12 === 13 && (word & 15) === 0; // a sprite without rows means something only on the later machines
+    const level = large ? 1 : [0, 1, 2].findIndex((one) => describe(Uint8Array.from([word >> 8, word & 255, 0, 0]), 0, one).known);
+    assert.equal(guess(word, 0x1202), machines[Math.max(0, level)], word.toString(16));
+  }
+});
+test('the way through a program splits at every skip, and nowhere else', () => {
+  const guess = (word) => guessMachine(Uint8Array.from([word >> 8, word & 255, 0x12, 0x02, 0x00, 0xff]));
+  for (const word of [0x3000, 0x4000, 0x5000, 0x9000, 0xe09e, 0xe0a1]) assert.equal(guess(word), 'superchip', word.toString(16));
+  for (const word of [0x6000, 0x7000, 0x8000, 0xa000, 0xc000, 0xd001, 0xf007]) assert.equal(guess(word), 'chip8', word.toString(16));
+  // over a long instruction, which has a HIGH behind it
+  assert.deepEqual([...walk(Uint8Array.from([0x30, 0, 0xf0, 0, 0x12, 0, 0x12, 0x06]), 2).reached.keys()].sort(), [0x200, 0x202, 0x206]);
+});
+test('the rarer sides of the language', () => {
+  assert.equal(made('db 0x40 >> 2 + 1, 1 << 2 | 1, 7 - 2 - 1, 2 * 3 + 1, ~0 & 0x0f'), '0805040' + '70f');
+  assert.equal(made('db 1\nalign 4\ndb 2\norg 0x206\ndb 3\nds 2, 9'), '0100000002000' + '3'.padStart(1) + '0909');
+  assert.equal(made('db 1\norg 0x201\ndb 2'), '0102', 'ORG may name the place where the program is');
+  assert.deepEqual(errors('.inner: cls'), ['1: .inner needs a name without a dot before it.']);
+  assert.match(errors('ld v0, @3 cls')[0], /^1: @3 is not understood here/);
+  assert.match(errors('plane 4\nmachine xochip')[0], /^1: 4 does not fit/);
+  assert.match(errors('db 1\ndb 2\norg 0x201')[0], /^3: ORG cannot go back/);
 });
