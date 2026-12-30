@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { MomentError, pack, unpack } from '../src/shared/moment.js';
+import { crc32 } from '../src/shared/crc32.js';
 import { ALL, machineWith } from './helpers.js';
 
 const machine = (kind = 'xochip') => { const m = machineWith([0xc0ff, 0xd015, 0x7101, 0x1200], { machine: kind, speed: 7 }); for (let i = 0; i < 9; i++) m.runFrame(); m.step(); return m; };
@@ -24,4 +25,8 @@ test('a damaged file is refused, wherever the damage is', () => {
     assert.throws(() => unpack(bad, 'chip8', 'abc', m.save()), MomentError, `byte ${at}`);
   }
   for (const length of [0, 5, 12, 300, bytes.length - 1]) assert.throws(() => unpack(bytes.slice(0, length), 'chip8', 'abc', m.save()), MomentError);
+});
+test('the checksum is the usual CRC-32, so a program keeps its number', () => {
+  assert.equal(crc32(new TextEncoder().encode('123456789')), 0xcbf43926);
+  assert.equal(crc32(new Uint8Array()), 0);
 });

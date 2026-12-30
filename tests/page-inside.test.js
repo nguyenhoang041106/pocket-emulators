@@ -138,3 +138,37 @@ test('every side has its own tab', async () => {
     assert.equal(p.$(`tab-${tab}`).getAttribute('aria-selected'), 'true');
   }
 });
+
+test('the debugger shows the sprite at I, or another one, large', async () => {
+  const p = await openPage(); await p.open(rom('LD I, shape\nloop: JP loop\nshape: DB %#......#, %.#......')); await p.click('tab-debugger'); await p.run(3); await p.click('step');
+  const dots = () => [[0, 0], [1, 0], [7, 0], [1, 1], [2, 1]].map(([x, y]) => p.colour(x, y, p.$('tile'))[3] > 0);
+  assert.deepEqual(dots(), [true, false, true, true, false]);
+  p.$('memory-at').value = '200'; p.$('memory-at').dispatchEvent(new p.window.KeyboardEvent('keydown', { key: 'Enter' })); await p.settle(); // A2 04
+  assert.deepEqual(dots(), [true, false, false, false, false]);
+  await p.click('follow-i'); assert.deepEqual(dots(), [true, false, true, true, false]);
+});
+test('the list can be scrolled, and stays there until it should follow again', async () => {
+  const p = await counting(); await p.click('step');
+  const top = p.listed()[0];
+  p.$('listing').dispatchEvent(new p.window.WheelEvent('wheel', { deltaY: 100, bubbles: true, cancelable: true })); await p.settle();
+  assert.notEqual(p.listed()[0], top); const there = p.listed()[0];
+  await p.click('step'); assert.equal(p.listed()[0], there);
+  await p.click('follow'); assert.ok(p.$('listing').querySelector('.now'));
+});
+test('what the last step has changed is marked', async () => {
+  const p = await openPage(); await p.open(rom('LD V1, 5\nLD V2, 6\nloop: JP loop')); await p.click('tab-debugger'); await p.click('restart'); await p.click('step');
+  while (Number(p.register('Step')) > 0) await p.click('step-back');
+  const marked = () => [...p.document.querySelectorAll('#registers .new')].map((row) => row.textContent.slice(0, 2));
+  await p.click('step'); assert.deepEqual(marked(), ['V1']);
+  await p.click('step'); assert.deepEqual(marked(), ['V2']);
+});
+test('breakpoints stay when the program starts again', async () => {
+  const p = await counting(); await p.click('step');
+  await p.click(p.$('listing').querySelector('.now')); await p.click('restart');
+  await p.run(20); assert.equal(p.text('state'), 'Stopped at a breakpoint');
+});
+test('lines are numbered, and those with a mistake are marked', async () => {
+  const p = await openPage(); await p.click('tab-editor'); await p.write('CLS\nnonsense\nCLS');
+  assert.equal(p.$('lines').textContent, '1\n2\n3\n'); assert.deepEqual([...p.$('lines').querySelectorAll('b')].map((b) => b.textContent.trim()), ['2']);
+  await p.write('CLS'); assert.equal(p.$('lines').textContent, '1\n');
+});

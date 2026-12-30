@@ -112,3 +112,29 @@ test('softening can be switched off, and a paused picture is always exact', asyn
   await p.set('smooth', true); await p.run(4); await p.type('KeyP');
   assert.ok([0, 1].some((value) => p.colour(0, 0).join() === [...parts(COLOURS.Night[value]), 255].join()));
 });
+test('each disagreement between the machines can be set, and the program follows it', async () => {
+  // SHR takes Vy on the original and Vx on the others
+  const p = await openPage(); await p.open(rom('LD V1, 8\nLD V2, 4\nSHR V1, V2\nloop: JP loop')); await p.click('tab-debugger'); await p.run(3);
+  assert.equal(p.register('V1'), '02');
+  await p.set('quirk-shiftsInPlace', true); await p.run(3); assert.equal(p.register('V1'), '04');
+  await p.click('undo'); await p.run(3); assert.equal(p.register('V1'), '02'); assert.equal(p.$('quirk-shiftsInPlace').checked, false);
+  await p.set('machine', 'superchip'); assert.equal(p.$('quirk-waits').value, 'never'); assert.equal(p.$('quirk-shiftsInPlace').checked, true);
+});
+test('a slot shows its picture', async () => {
+  const p = await openPage(); await p.open(rom('LD F, V0\nDRW V0, V0, 5\nloop: JP loop')); await p.run(3);
+  const [one, two] = p.$('slots').querySelectorAll('canvas');
+  await p.click('save');
+  assert.deepEqual(p.colour(0, 0, one), [...parts(COLOURS.Night[1]), 255]);
+  assert.equal(p.colour(0, 0, two)[3], 0);
+  await p.click('go-home'); await p.card('Worm'); assert.equal(p.colour(0, 0, one)[3], 0);
+});
+test('what a program is about is told, also when it is a file', async () => {
+  const p = await openPage(); await p.card('Worm'); assert.ok(p.text('about').length > 10);
+  await p.open(rom(COUNTER)); assert.equal(p.shown('about'), false);
+});
+test('keys that are held when another program opens do not reach it', async () => {
+  const p = await openPage(); await p.open(rom(COUNTER)); p.down('KeyW'); await p.run(2);
+  await p.open(rom('loop: JP loop'), 'B.ch8'); await p.run(2);
+  assert.equal(p.$('pad').querySelector('.held'), null);
+  p.down('KeyV'); await p.run(2); assert.deepEqual([...p.$('pad').querySelectorAll('.held b')].map((b) => b.textContent), ['F']);
+});

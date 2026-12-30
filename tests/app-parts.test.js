@@ -81,7 +81,7 @@ test('a call can be stepped over and left', () => {
   p.pause(); p.step();
   p.stepOver(); assert.deepEqual([p.machine.pc, p.machine.v[1]], [0x204, 2]);
   p.stepBack(); p.stepBack(); assert.equal(p.machine.pc, 0x20c);
-  p.stepOut(); assert.equal(p.machine.pc, 0x204);
+  p.play(); p.stepOut(); assert.equal(p.machine.pc, 0x204); assert.equal(p.playing, false);
   p.stepOver(); assert.equal(p.machine.pc, 0x206, 'elsewhere it is an ordinary step');
 });
 test('a problem in the program stops the player and is told', () => {
