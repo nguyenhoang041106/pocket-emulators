@@ -190,6 +190,28 @@ test('the window starts only if its line was reached exactly, and is then on for
   assert.equal(lines(bus)[142][0], '1');
 });
 
+test('the window must be switched on while its line is reached, at any moment of that line', () => {
+  const firstLine = (steps, start = 0xd1) => {
+    const bus = darkBus();
+    setTile(bus, 1, solid(1));
+    for (let i = 0; i < 1024; i++) bus.poke(0x9c00 + i, 1);
+    bus.poke(WX, 7);
+    bus.poke(WY, 60);
+    bus.poke(LCDC, start);
+    toLine(bus, 144);
+    for (const [line, register, value] of steps) { toLine(bus, line); pass(bus, 100); bus.poke(register, value); } // when the line has been drawn
+    toLine(bus, 144);
+    return lines(bus).findIndex((line) => line[0] === '1');
+  };
+  assert.equal(firstLine([]), -1, 'off all the time');
+  assert.equal(firstLine([[60, LCDC, 0xf1]]), 61, 'on late in its line');
+  assert.equal(firstLine([[61, LCDC, 0xf1]]), -1, 'on after its line');
+  assert.equal(firstLine([[30, LCDC, 0xf1], [59, LCDC, 0xd1], [80, LCDC, 0xf1]]), -1, 'off just then');
+  assert.equal(firstLine([[70, WY, 70]], 0xf1), 60);
+  assert.equal(firstLine([[20, WY, 200], [70, WY, 70]], 0xf1), 71, 'WY set to the line being drawn');
+  assert.equal(firstLine([[20, WY, 200], [70, WY, 69]], 0xf1), -1);
+});
+
 // Sprites
 
 test('a sprite stands where its bytes say, 16 lines and 8 dots off', () => {

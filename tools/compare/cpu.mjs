@@ -48,6 +48,7 @@ const bus = {
   interrupts: () => 0,
   buttonHeld: () => false,
   resetDivider() {},
+  switchSpeed() { return false; }
 };
 let cpu, instructions = 0;
 

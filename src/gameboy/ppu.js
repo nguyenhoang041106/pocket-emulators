@@ -113,9 +113,14 @@ export class Ppu {
     this.mode = this.line < HEIGHT ? SCAN : PAUSE;
     this.setLy(this.line);
     if (this.mode === PAUSE) return;
-    if (this.r[WY] === this.line) this.windowReached = true;
+    this.lookForWindow();
     this.objectCount = 0;
     this.scanned = 0;
+  }
+
+  /** From here on the window may be drawn, if this is its line and it is switched on. */
+  lookForWindow() {
+    if (this.r[WY] === this.line && this.line < HEIGHT && (this.r[LCDC] & 0xa0) === 0xa0) this.windowReached = true;
   }
 
   finishPicture() {
@@ -147,10 +152,13 @@ export class Ppu {
     this.reason = reason;
   }
 
-  /** The processor has written to one of the registers from ff40 to ff45, which held `old`. */
+  /** The processor has written to one of the registers from ff40 to ff4b, which held `old`. */
   written(offset, old) {
     if (offset === LCDC) {
       if ((old ^ this.r[LCDC]) & 0x80) this.restart();
+      this.lookForWindow();
+    } else if (offset === WY) {
+      this.lookForWindow();
     } else if (this.r[LCDC] & 0x80) {
       if (offset === STAT && !this.isColor) this.updateStat(0xff); // a fault of the original Game Boy: all are chosen for a moment
       if (offset === STAT || offset === LYC) this.updateStat();
@@ -168,7 +176,6 @@ export class Ppu {
       // The first line is a little shorter, and its sprites are not looked up.
       this.line = 0;
       this.dot = 4;
-      this.windowReached = this.r[WY] === 0;
       this.objectCount = 0;
       this.setMode(REST);
     } else {

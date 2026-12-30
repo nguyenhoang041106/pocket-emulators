@@ -8,7 +8,7 @@ import { Sound } from './sound.js';
 import { Timer } from './timer.js';
 
 const P1 = 0x00, SC = 0x02, DIV = 0x04, TAC = 0x07, REQUESTS = 0x0f, NR10 = 0x10, NR52 = 0x26, WAVE = 0x30, DMA = 0x46; // registers, from ff00 on
-const LCDC = 0x40, KEY1 = 0x4d, VBK = 0x4f, HDMA5 = 0x55, BCPS = 0x68, OCPD = 0x6b, SVBK = 0x70, PCM12 = 0x76, PCM34 = 0x77;
+const LCDC = 0x40, WX = 0x4b, KEY1 = 0x4d, VBK = 0x4f, HDMA5 = 0x55, BCPS = 0x68, OCPD = 0x6b, SVBK = 0x70, PCM12 = 0x76, PCM34 = 0x77;
 const DMA_LENGTH = 160;
 
 /**
@@ -191,7 +191,7 @@ export class Bus {
     else if (offset >= DIV && offset <= TAC) this.timer.written(offset, old);
     else if (offset >= NR10 && offset <= NR52) this.sound.written(offset, old);
     else if (offset === DMA) this.dmaWait = 2;
-    else if (offset >= LCDC && offset < DMA) this.writeScreenRegister(offset, old);
+    else if (offset >= LCDC && offset <= WX) this.writeScreenRegister(offset, old);
     else if (this.isColor && offset >= KEY1) this.writeColorRegister(offset, value);
   }
 
