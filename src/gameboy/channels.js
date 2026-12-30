@@ -37,6 +37,7 @@ class Fading {
 export class Square extends Fading {
   wait = 0; // dots until the next eighth of the wave
   place = 0; // which eighth it is
+  isUp = false; // what it plays until the next eighth, whatever is written meanwhile
 
   constructor(registers, first) {
     super();
@@ -44,11 +45,18 @@ export class Square extends Fading {
     this.first = first;
   }
 
+  /** The sound was switched off, which is the only thing that begins the wave anew. */
+  reset() {
+    this.place = 0;
+    this.isUp = false;
+  }
+
   period() { return (2048 - (this.r[this.first + 2] | ((this.r[this.first + 3] & 7) << 8))) * 4; }
 
-  start() {
+  /** The first eighth begins a little late, less so when the channel was playing already. */
+  start(wasOn) {
     this.startVolume(this.r[this.first + 1]);
-    this.wait = this.period();
+    this.wait = this.period() + (wasOn ? 8 : 12);
   }
 
   /** Some dots pass. Hands back whether something may have changed. */
@@ -57,10 +65,11 @@ export class Square extends Fading {
     if (this.wait > 0) return false;
     this.wait += this.period();
     this.place = (this.place + 1) & 7;
+    this.isUp = ((SHAPES[this.r[this.first] >> 6] >> this.place) & 1) !== 0;
     return true;
   }
 
-  get level() { return (SHAPES[this.r[this.first] >> 6] >> this.place) & 1 ? this.volume : 0; }
+  get level() { return this.isUp ? this.volume : 0; }
 }
 
 /** A wave of 32 steps that the game has written to the memory from ff30 on. */
@@ -117,7 +126,7 @@ export class Noise extends Fading {
 
   start() {
     this.startVolume(this.r[NR43 - 1]);
-    this.wait = this.period();
+    this.wait = this.period() + 4;
     this.bits = 0;
   }
 

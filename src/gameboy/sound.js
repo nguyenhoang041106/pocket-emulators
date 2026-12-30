@@ -96,7 +96,9 @@ export class Sound {
     if (this.r[NR52] & POWER) { this.step = 0; this.leavesOut = this.wasHigh; }
     else {
       this.r.fill(0, NR10, NR52 + 1);
-      this.square1.place = this.square2.place = this.wave.step = 0;
+      this.square1.reset();
+      this.square2.reset();
+      this.wave.step = 0;
       if (this.isColor) this.left.fill(0);
     }
   }
@@ -121,8 +123,9 @@ export class Sound {
     if (!(value & TRIGGER)) return;
     const { volume, loud, longest } = CHANNELS[i];
     if (this.left[i] === 0) this.left[i] = isBetween && counts ? longest - 1 : longest;
+    const wasOn = this.isPlaying(i);
     this.r[NR52] |= 1 << i;
-    this.channels[i].start();
+    this.channels[i].start(wasOn);
     if (i === 0) this.startSlide();
     if (!(this.r[volume] & loud)) this.end(i);
   }

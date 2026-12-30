@@ -89,20 +89,36 @@ test('starting again does not begin the wave anew, but switching the sound off a
   };
   const again = places(() => {}), anew = places((bus) => { bus.poke(NR52, 0); bus.poke(NR52, 0x80); });
   assert.ok(again >= 80 && again <= 82, `${again}`);
-  assert.ok(anew >= 60 && anew <= 72, `${anew}`);
+  assert.ok(anew >= 60 && anew <= 75, `${anew}`);
+});
+
+test('it is silent until the first eighth is over, and what is written is heard from the next one on', () => {
+  const bus = square(machine(), { duty: 1, length: 10 }); // this wave is up at first
+  assert.deepEqual(levels(bus, 2, 12, 1), Array(12).fill(0));
+  while (!level(bus, 2)) pass(bus, 1);
+  bus.poke(NR21, 0x00); // this one is not up where it stands
+  assert.deepEqual(levels(bus, 2, 12, 1), [...Array(10).fill(15), 0, 0]);
+});
+
+test('the first eighth lasts three cycles longer, or two when the channel played already', () => {
+  const bus = square(machine(), { duty: 3, length: 10 });
+  assert.deepEqual(levels(bus, 2, 15, 1), [...Array(13).fill(0), 15, 15]);
+  square(bus, { duty: 1, length: 10 });
+  assert.deepEqual(levels(bus, 2, 14, 1), [...Array(12).fill(15), 0, 0]);
 });
 
 test('a slide of the first channel can be heard', () => {
   const bus = machine();
-  bus.poke(NR10, 0x12);
+  bus.poke(NR10, 0x15);
   bus.poke(NR11, 0x80);
   bus.poke(NR12, 0xf0);
-  bus.poke(NR13, 0xe8);
-  bus.poke(NR14, 0x83); // 1000
-  const heard = () => (runs(bus, 1, 9000)[0] ?? [0, 0])[1] / 4;
-  assert.equal(heard(), 2048 - 1000);
-  while (bus.sound.step !== 4) pass(bus, 1);
-  assert.equal(heard(), 2048 - 1250);
+  bus.poke(NR13, 0x08);
+  bus.poke(NR14, 0x87); // 1800
+  const heard = () => (runs(bus, 1, 3500).at(-1) ?? [0, 0])[1] / 4;
+  assert.equal(heard(), 2048 - 1800);
+  while (bus.sound.step !== 3) pass(bus, 1);
+  pass(bus, 250);
+  assert.equal(heard(), 2048 - 1856);
 });
 
 // The volume
@@ -253,6 +269,11 @@ test('the noise has 8 paces, each of which can be halved up to 13 times', () => 
   for (const how of [0xe0, 0xf0]) assert.deepEqual(new Set(levels(hiss(machine(), how), 4, 200, 997)).size, 1, 'and stands still after that');
 });
 
+test('the first bit of the noise comes one cycle late', () => {
+  const bus = hiss(machine(), 0x11); // a bit lasts 8 cycles, and the 15th is the first that can be heard
+  assert.equal(levels(bus, 4, 200, 1).indexOf(15), 15 * 8 + 1);
+});
+
 test('starting again begins the noise anew', () => {
   const bus = hiss(machine(), 0x01), first = levels(bus, 4, 200, 4);
   pass(bus, 1234);
@@ -289,7 +310,7 @@ test('at double speed the sound is as fast as before', () => {
   fast.poke(KEY1, 1);
   fast.switchSpeed();
   const bus = square(machine(fast), { length: 5, volume: 0xf1 });
-  assert.deepEqual(runs(bus, 2, 400).map(([, long]) => long), Array(9).fill(2 * 20));
+  assert.deepEqual(runs(bus, 2, 400).map(([, long]) => long), Array(8).fill(2 * 20));
   pass(bus, 2 * FADE - 400);
   assert.equal(Math.max(...levels(bus, 2, 100, 1)), 14);
   pass(bus, 2 * FADE);

@@ -11,7 +11,7 @@ import { makeRom } from '../../tests/helpers-cartridge.js';
 let x;
 export const random = (below) => { x ^= x << 13; x ^= x >>> 17; x ^= x << 5; return (x >>> 0) % below; };
 export const chance = (one) => random(one) === 0;
-const seed = (number) => { x = 2463534242 ^ (number * 0x9e3779b1); for (let i = 0; i < 8; i++) random(2); };
+export const seed = (number) => { x = 2463534242 ^ (number * 0x9e3779b1); for (let i = 0; i < 8; i++) random(2); };
 export const hex = (value, digits = 2) => value.toString(16).padStart(digits, '0');
 export const say = (names, [register, value]) => `${names[register] ?? hex(register)}=${hex(value)}`;
 
