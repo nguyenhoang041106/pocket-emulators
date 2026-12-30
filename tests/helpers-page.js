@@ -1,0 +1,147 @@
+import { after } from 'node:test';
+import { JSDOM, VirtualConsole } from 'jsdom';
+import { createCanvas } from '@napi-rs/canvas';
+import { IDBFactory } from 'fake-indexeddb';
+import { buildPage } from '../tools/build.mjs';
+import { assemble } from '../src/chip8/assembler.js';
+
+export const rom = (source) => assemble(source).bytes;
+/** Counts frames in V0 and shows them, and beeps while key 5 is held. */
+export const COUNTER = `
+start:  LD   V1, DT
+        SE   V1, 0
+        JP   start
+        LD   V1, 1
+        LD   DT, V1
+        ADD  V0, 1
+        CLS
+        LD   F, V0
+        DRW  V2, V2, 5
+        LD   V3, 5
+        SKNP V3
+        CALL beep
+        JP   start
+beep:   LD   V4, 4
+        LD   ST, V4
+        RET`;
+
+const html = buildPage();
+const windows = [];
+after(() => { for (const window of windows) window.close(); }); // or their timers keep the tests from ending
+/** Counts turns of the work that waits, not milliseconds, so a busy computer changes nothing. */
+async function turns() {
+  for (let i = 0; i < 12; i++) {
+    await new Promise((done) => setTimeout(done, 0));
+    for (let k = 0; k < 8; k++) await new Promise((done) => setImmediate(done));
+  }
+}
+
+/** The sound of a browser, which writes down what it is given. */
+function fakeAudio(page) {
+  return class {
+    constructor() { this.sampleRate = 48000; this.state = 'running'; this.destination = {}; page.audio = this; this.gains = []; this.heard = []; }
+    get currentTime() { return page.now() / 1000; }
+    createGain() { const node = { gain: { value: 1 }, connect() {} }; this.gains.push(node); return node; }
+    createBuffer(_, length, rate) { return { duration: length / rate, copyToChannel(samples) { this.samples = samples; } }; }
+    createBufferSource() { const { heard } = this; return { connect() {}, start(when) { heard.push({ when, samples: this.buffer.samples, duration: this.buffer.duration }); } }; }
+    resume() {}
+  };
+}
+
+/**
+ * Opens the built page in jsdom, with a canvas that really draws, a store like
+ * that of a browser and a clock that the test moves. jsdom runs the page but
+ * does not lay it out. `browser` is what stays when a page is closed.
+ */
+export async function openPage({ width = 1100, height = 600, browser = new IDBFactory(), time = Date.UTC(2026, 11, 28, 3) } = {}) {
+  const errors = [], downloads = [], waiting = new Map(), surfaces = new WeakMap();
+  const virtualConsole = new VirtualConsole();
+  virtualConsole.on('jsdomError', (e) => errors.push(e));
+  virtualConsole.on('error', (e) => errors.push(e));
+  let frames = 0, now = 0;
+  const page = { errors, downloads, browser, now: () => now };
+  const { window } = new JSDOM(html, {
+    runScripts: 'dangerously', url: 'file:///C:/Users/x/pocket-emulators.html', virtualConsole,
+    beforeParse(w) {
+      w.HTMLCanvasElement.prototype.getContext = function () {
+        if (!surfaces.has(this)) surfaces.set(this, createCanvas(this.width, this.height));
+        return surfaces.get(this).getContext('2d');
+      };
+      w.HTMLElement.prototype.getBoundingClientRect = () => ({ left: 0, top: 0, width, height });
+      w.requestAnimationFrame = (f) => { waiting.set(++frames, f); return frames; };
+      w.cancelAnimationFrame = (id) => waiting.delete(id);
+      w.performance.now = () => now;
+      w.Date.now = () => time + now;
+      w.structuredClone ??= structuredClone;
+      w.TextEncoder = TextEncoder; w.TextDecoder = TextDecoder;
+      w.PointerEvent ??= w.MouseEvent;
+      w.AudioContext = fakeAudio(page);
+      Object.defineProperty(w, 'indexedDB', { get() {
+        if (!browser) throw new w.DOMException('denied', 'SecurityError');
+        return browser;
+      } });
+      const blobs = new Map();
+      w.URL.createObjectURL = (blob) => { blobs.set(`blob:${blobs.size}`, blob); return `blob:${blobs.size - 1}`; };
+      w.URL.revokeObjectURL = () => {};
+      w.HTMLAnchorElement.prototype.click = function () { downloads.push({ name: this.download, blob: blobs.get(this.href) }); };
+    },
+  });
+  windows.push(window);
+  const { document } = window, $ = (id) => document.getElementById(id);
+  const tick = (ms) => { now += ms; const all = [...waiting.values()]; waiting.clear(); for (const f of all) f(now); };
+  const settle = async () => { await turns(); tick(0); if (errors.length) throw errors[0]; };
+  const run = async (count) => { for (let i = 0; i < count; i++) tick(1000 / 60); await settle(); };
+  const key = (type) => (code, more = {}) => {
+    const event = new window.KeyboardEvent(type, { code, key: code, bubbles: true, cancelable: true, ...more });
+    (document.activeElement ?? document.body).dispatchEvent(event);
+    return event;
+  };
+  const read = (blob, how) => new Promise((done) => { const reader = new window.FileReader(); reader.onload = () => done(reader.result); reader[how](blob); });
+  Object.assign(page, {
+    window, document, $, tick, settle, run,
+    down: key('keydown'), up: key('keyup'),
+    type: async (code) => { page.down(code); await run(3); page.up(code); await run(3); },
+    click: async (id) => { (typeof id === 'string' ? $(id) : id).click(); await settle(); },
+    pointer: (id, type) => { const event = new window.Event(`pointer${type}`, { bubbles: true }); event.pointerId = 1; (typeof id === 'string' ? $(id) : id).dispatchEvent(event); },
+    set: async (id, value, type = 'change') => { const e = $(id); if (typeof value === 'boolean') e.checked = value; else e.value = value; e.dispatchEvent(new window.Event(type, { bubbles: true })); await settle(); },
+    open: async (bytes, name = 'Counter.ch8') => {
+      Object.defineProperty($('file'), 'files', { configurable: true, value: [new window.File([bytes], name)] });
+      $('file').dispatchEvent(new window.Event('change'));
+      await settle();
+    },
+    drop: async (bytes, name) => {
+      const event = new window.Event('drop', { bubbles: true, cancelable: true });
+      event.dataTransfer = { files: bytes ? [new window.File([bytes], name)] : [] };
+      document.body.dispatchEvent(event);
+      await settle();
+      return event;
+    },
+    write: async (source) => { $('source').value = source; $('source').dispatchEvent(new window.Event('input')); await new Promise((done) => setTimeout(done, 300)); await settle(); },
+    shown: (id) => { for (let e = $(id); e; e = e.parentElement) if (e.hidden) return false; return true; },
+    text: (id) => (page.shown(id) ? $(id).textContent.replace(/\s+/g, ' ').trim() : ''),
+    note: () => page.text('note-text'),
+    cards: (id = 'shelf') => [...$(id).querySelectorAll('.card')],
+    card: async (name, id = 'shelf') => { page.cards(id).find((card) => card.querySelector('b').textContent === name).querySelector('button').click(); await settle(); },
+    /** The colour of a dot of the picture, or of another canvas. */
+    colour: (x, y, canvas = $('screen')) => [...surfaces.get(canvas).getContext('2d').getImageData(x, y, 1, 1).data],
+    /** A register as the debugger shows it, or a fact like Frame. */
+    register: (name) => {
+      const { tab } = document.body.dataset;
+      for (const one of ['debugger', tab]) $(`tab-${one}`).click(); // which shows the newest values
+      const row = [...document.querySelectorAll('.value')].find((one) => one.firstChild.textContent.split(' ')[0] === name);
+      return row.lastChild.value ?? row.lastChild.textContent;
+    },
+    listed: () => [...$('listing').querySelectorAll('button')].map((row) => row.textContent),
+    handed: async (how = 'readAsArrayBuffer') => { const result = await read(downloads.at(-1).blob, how); return how === 'readAsText' ? result : new Uint8Array(result); },
+  });
+  await settle();
+  return page;
+}
+/** A page that plays the counter with the debugger open. */
+export async function counting(options) {
+  const page = await openPage(options);
+  await page.open(rom(COUNTER));
+  await page.click('tab-debugger');
+  await page.run(20);
+  return page;
+}

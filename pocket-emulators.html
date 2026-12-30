@@ -2589,7 +2589,7 @@ const PROGRAMS = [
   { id: 'worm', name: 'Worm', about: 'Eat, grow, and keep away from the wall and from yourself.', keys: { 5: 'Up', 8: 'Down', 7: 'Left', 9: 'Right' }, source: WORM },
   { id: 'wall', name: 'Wall', about: 'Bat and ball: take the wall apart, brick by brick.', keys: { 7: 'Left', 9: 'Right' }, source: WALL },
   { id: 'meteors', name: 'Meteors', about: 'Fly between the meteors and collect crystals. It gets faster.', keys: { 7: 'Left', 9: 'Right' }, source: METEORS },
-  { id: 'lanterns', name: 'Lanterns', about: 'A lake in the evening, in four colours and with music.', keys: { 6: 'Let one go' }, source: LANTERNS },
+  { id: 'lanterns', name: 'Lanterns', about: 'A lake in the evening, in four colours and with music.', keys: { 6: 'Launch' }, source: LANTERNS },
   { id: 'weave', name: 'Weave', about: 'Random threads from two small tiles. A good first program to change.', keys: {}, source: WEAVE },
   { id: 'keypad', name: 'Keypad', about: 'Shows which of the sixteen keys are held.', keys: {}, source: KEYPAD },
 ];
@@ -3798,6 +3798,7 @@ $('go-home').addEventListener('click', () => {
 function pause() {
   if (session.player.playing) sound.rest();
   session.player.pause();
+  drawn = -1; // to show the picture without what fades away
 }
 const toggle = () => { if (session.player.playing) pause(); else session.player.play(); };
 $('pause').addEventListener('click', toggle);
@@ -4089,6 +4090,8 @@ for (const id of ['machine', 'colours', 'quirk-waits']) $(id).addEventListener('
 
 // --- Every picture of the display -------------------------------------------------------------
 
+const LOOK = 100; // milliseconds between two looks into a machine that runs
+let looked = 0;
 let last = null, drawn = -1, drawnFrame = 0; // the time of the picture on the page, or -1 if something else has changed
 function draw() {
   const { player } = session, { machine } = player;
@@ -4120,7 +4123,7 @@ function frame(now) {
     $('pause').textContent = player.playing ? 'Pause' : 'Continue';
     $('pause').disabled = machine.stopped;
     if (machine.flagsChanged) { machine.flagsChanged = false; kept(store.put(`flags/${program.crc}`, [...machine.flags])); }
-    if (!$('debugger').hidden && (!player.playing || machine.frame % 6 === 0)) inspector.show();
+    if (!$('debugger').hidden && (!player.playing || now - looked >= LOOK)) { inspector.show(); looked = now; }
     if (!$('editor').hidden) editor.mark(!player.playing && session.source === $('source').value ? session.lines?.get(machine.pc) : undefined);
   }
   requestAnimationFrame(frame);

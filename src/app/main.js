@@ -168,6 +168,7 @@ $('go-home').addEventListener('click', () => {
 function pause() {
   if (session.player.playing) sound.rest();
   session.player.pause();
+  drawn = -1; // to show the picture without what fades away
 }
 const toggle = () => { if (session.player.playing) pause(); else session.player.play(); };
 $('pause').addEventListener('click', toggle);
@@ -459,6 +460,8 @@ for (const id of ['machine', 'colours', 'quirk-waits']) $(id).addEventListener('
 
 // --- Every picture of the display -------------------------------------------------------------
 
+const LOOK = 100; // milliseconds between two looks into a machine that runs
+let looked = 0;
 let last = null, drawn = -1, drawnFrame = 0; // the time of the picture on the page, or -1 if something else has changed
 function draw() {
   const { player } = session, { machine } = player;
@@ -490,7 +493,7 @@ function frame(now) {
     $('pause').textContent = player.playing ? 'Pause' : 'Continue';
     $('pause').disabled = machine.stopped;
     if (machine.flagsChanged) { machine.flagsChanged = false; kept(store.put(`flags/${program.crc}`, [...machine.flags])); }
-    if (!$('debugger').hidden && (!player.playing || machine.frame % 6 === 0)) inspector.show();
+    if (!$('debugger').hidden && (!player.playing || now - looked >= LOOK)) { inspector.show(); looked = now; }
     if (!$('editor').hidden) editor.mark(!player.playing && session.source === $('source').value ? session.lines?.get(machine.pc) : undefined);
   }
   requestAnimationFrame(frame);
