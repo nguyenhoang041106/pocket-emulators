@@ -59,6 +59,8 @@ test('a moment goes to a file and comes back, with its program', async () => {
   assert.equal(p.$('name').textContent, 'Counter', 'it opens the program that the moment belongs to');
   const other = await openPage(); await other.open(bytes, 'x.pemu');
   assert.match(other.note(), /belongs to Counter\. Open that program first/);
+  const next = await openPage({ browser: p.browser }); await next.open(bytes, 'x.pemu');
+  assert.equal(next.note(), 'The saved moment was loaded.', 'also when nothing was running');
   bytes[bytes.length - 1] ^= 1; await p.open(bytes, 'x.pemu'); assert.match(p.note(), /damaged/);
 });
 test('the list of opened files: newest first, no doubles, and forgetting can be undone', async () => {

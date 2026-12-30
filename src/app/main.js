@@ -84,7 +84,7 @@ function use(next) {
 function replace(next, text) {
   const before = session;
   use(next);
-  if (before && text) note.say(text, () => use(before)); else note.clear();
+  if (text) note.say(text, before && (() => use(before))); else note.clear();
 }
 
 /** `program` is { name, rom } and may have about, keys and known. */
@@ -321,6 +321,7 @@ function loadMoment() {
 }
 /** Opens a moment, together with its program if that is known. */
 function openMoment(bytes, text = 'The saved moment was loaded.') {
+  opening++; // a program that is still being looked up comes too late
   try {
     const { machine, program: crc, note: given } = about(bytes), settings = cleanSettings(given);
     if (machine !== CHIP8 || !settings) throw new MomentError('This file is not a saved moment of this page.');
