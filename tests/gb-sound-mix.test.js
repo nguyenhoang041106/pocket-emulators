@@ -92,12 +92,15 @@ test('a level that stays is not heard for long, as on the original', () => {
   bus.sound.take();
   bus.poke(NR30, 0x80); // the channel is not started, but its converter is on
   pass(bus, 2 * CYCLES);
-  const [begin] = bus.sound.take().slice(-1);
-  assert.ok(Math.abs(begin) > 0.2, `${begin}`);
+  for (const begin of bus.sound.take().slice(-2)) assert.ok(Math.abs(begin) > 0.2, `${begin}`);
   pass(bus, 200000);
   bus.sound.take();
   pass(bus, CYCLES);
-  assert.ok(Math.abs(bus.sound.take()[0]) < 0.01);
+  for (const end of bus.sound.take()) assert.ok(Math.abs(end) < 0.01, `${end}`);
+  bus.poke(NR30, 0x00); // and the way back is as far, to the other side
+  pass(bus, 2 * CYCLES);
+  const back = bus.sound.take().slice(-2);
+  assert.ok(Math.abs(Math.abs(back[0]) - 0.25) < 0.01 && back[0] === back[1], `${back}`);
 });
 
 test('a tone that is too high to be heard becomes an even level', () => {

@@ -1,6 +1,6 @@
 {
   "name": "pocket-emulators",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "CHIP-8 and Game Boy Color emulators in one offline browser page",
   "private": true,
   "type": "module",

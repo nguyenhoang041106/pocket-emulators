@@ -1,6 +1,25 @@
     <h2>Guide</h2>
-    <p>CHIP-8 is a small machine from 1977 that never existed as a real chip. Programs for it still work because every computer can pretend to be one. This page does that. It works without the internet and sends nothing anywhere.</p>
-    <h3>Playing</h3>
+    <p>This page plays programs for the CHIP-8, a small machine from 1977 that never existed as a real chip, and games for the Game Boy and the Game Boy Color. It works without the internet and sends nothing anywhere.</p>
+    <h3>Game Boy games</h3>
+    <p>Open a file that ends in <b>.gb</b> or <b>.gbc</b>, or drop it on the page. No game comes with it, so you need files of your own. A game inside a ZIP has to be taken out first.</p>
+    <dl>
+      <dt><kbd>↑</kbd> <kbd>↓</kbd> <kbd>←</kbd> <kbd>→</kbd></dt><dd>The control cross</dd>
+      <dt><kbd>X</kbd> <kbd>Z</kbd></dt><dd>A and B. They go by their place, so on some keyboards other letters are printed there.</dd>
+      <dt><kbd>Enter</kbd> <kbd>Space</kbd></dt><dd>Start and Select</dd>
+      <dt><kbd>P</kbd></dt><dd>Pause, and go on</dd>
+      <dt><kbd>G</kbd></dt><dd>Eight times as fast while you hold it, without sound</dd>
+      <dt><kbd>K</kbd> <kbd>L</kbd></dt><dd>Save this moment in the chosen slot, and load it</dd>
+      <dt><kbd>1</kbd> to <kbd>4</kbd></dt><dd>Choose a slot</dd>
+      <dt><kbd>M</kbd></dt><dd>Sound off and on</dd>
+    </dl>
+    <p>There are two ways to save, and they do not mix:</p>
+    <ul>
+      <li><b>The save on the cartridge</b> is the one the game makes itself, in its own menu. The page keeps it for you. As a <b>.sav</b> file it can go to other emulators, and come back from them.</li>
+      <li><b>A saved moment</b> is the whole machine at that instant, and works in any game. It holds the save on the cartridge as well, so loading an old moment brings the old save back. Undo is offered right after.</li>
+    </ul>
+    <p>Many Color games also run on the first Game Boy, and you can choose the machine for them. Games made for the first Game Boy have four shades, and you can choose how those look.</p>
+    <p>Not possible yet: a cable between two machines, the camera, games with a sensor for movement, and the debugger, which works with CHIP-8 programs only.</p>
+    <h3>Playing CHIP-8</h3>
     <dl>
       <dt><kbd>1</kbd> to <kbd>V</kbd></dt><dd>The sixteen keys, as they are shown under the picture. The bright ones are those that the program has asked for.</dd>
       <dt><kbd>↑</kbd> <kbd>↓</kbd> <kbd>←</kbd> <kbd>→</kbd></dt><dd>The same as 5, 8, 7 and 9, which most games use to steer</dd>
@@ -11,7 +30,7 @@
       <dt><kbd>K</kbd> <kbd>L</kbd></dt><dd>Save this moment in the chosen slot, and load it</dd>
       <dt><kbd>M</kbd></dt><dd>Sound off and on</dd>
     </dl>
-    <h3>Your own programs</h3>
+    <h3>CHIP-8 programs of your own</h3>
     <p>Open files that end in <b>.ch8</b>, <b>.c8</b>, <b>.sc8</b> or <b>.xo8</b>, or drop them on the page. There are four kinds of machine, and a file does not say which one it is for. The page guesses from the instructions in it. If a game looks wrong, runs too fast or does not react:</p>
     <ul>
       <li>change the speed first. A file never tells it, and no page can know.</li>
@@ -82,6 +101,4 @@ ball:    DB   %.##..... ; dots, 1 or 0 for each
       <tr><td>ORG ALIGN</td><td>Go on at a place, or at the next multiple</td></tr>
     </table>
     <h3>Where things are kept</h3>
-    <p>Saved moments, settings and the text in the editor stay in this browser on this computer. Clearing the browser's data deletes them, and some browsers lose them when this page is moved to another folder. Save what you care about to a file. Dropping that file on the page brings it back.</p>
-    <h3>Game Boy</h3>
-    <p>This version plays CHIP-8 only.</p>
+    <p>Saved moments, saves of cartridges, opened games, settings and the text in the editor stay in this browser on this computer. Clearing the browser's data deletes them, and some browsers lose them when this page is moved to another folder. Save what you care about to a file. Dropping that file on the page brings it back.</p>

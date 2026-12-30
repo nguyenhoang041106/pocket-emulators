@@ -57,6 +57,15 @@ test('the first channel plays such a wave as well', () => {
   assert.deepEqual(runs(bus, 1, 200).slice(0, 2).sort(), [[0, 60], [10, 20]]);
 });
 
+test('a channel that is off stands still, whatever the others play', () => {
+  const alone = square(machine(), { length: 5 }), other = square(machine(), { length: 5 });
+  const stop = (bus) => { pass(bus, 7); bus.poke(NR22, 0x00); };
+  stop(alone); stop(other);
+  other.poke(NR12, 0xf0); other.poke(NR13, 0xf0); other.poke(NR14, 0x87); // the first channel plays
+  for (const bus of [alone, other]) { pass(bus, 13); bus.poke(NR22, 0xf0); bus.poke(NR24, 0x87); }
+  assert.deepEqual(levels(other, 2, 60, 1), levels(alone, 2, 60, 1));
+});
+
 test('its pitch goes from 131072 waves in a second to 64', () => {
   for (const length of [1, 2048]) {
     const bus = square(machine(), { length });

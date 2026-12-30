@@ -20,6 +20,7 @@ test('of two opposite directions the later one counts, as nobody can press both'
   const at = (...held) => [...pressed(held)].sort();
   assert.deepEqual(at('left', 'right'), ['right']);
   assert.deepEqual(at('right', 'left'), ['left']);
+  assert.deepEqual(at('left'), ['left']);
   assert.deepEqual(at('up', 'a', 'down', 'left'), ['a', 'down', 'left']);
   assert.deepEqual(at('left', 'right', 'right'), ['right']);
   assert.deepEqual(at(), []);
@@ -86,6 +87,11 @@ test('a game that runs into a byte that is no instruction stops and tells which'
   assert.match(p.player.problem, /D3.*0101/);
   assert.equal(playing().player.problem, '');
 });
+test('it also tells the right place high up in the memory', () => {
+  const p = playing({ bytes: { 0x0100: [0x3e, 0xd3, 0xea, 0x10, 0xc0, 0xc3, 0x10, 0xc0] } });
+  p.tick(3);
+  assert.match(p.player.problem, /D3 at C010/);
+});
 test('the player hands the buttons to the machine', () => {
   const { player, gameboy } = playing();
   player.hold(new Set(['a', 'left']));
@@ -109,6 +115,8 @@ test('what the game writes is kept a second after it stops writing, or after fiv
   go(12000, true); assert.equal(kept.length, 3, 'it does not wait for ever');
   keeper.now(); assert.equal(kept.length, 4);
   keeper.now(); assert.equal(kept.length, 4, 'nothing new');
+  cartridge.unsaved = true;
+  keeper.now(); keeper.now(); assert.equal(kept.length, 5, 'also if it was written since the last look');
 });
 
 // The picture
@@ -119,6 +127,9 @@ test('the first Game Boy has four shades from light to dark, and may have others
     const table = coloursFor({ isColor: false, shades: name });
     assert.equal(table.length, 12);
     assert.ok(layers.length === 1 || layers.length === 3, name);
+    const written = lightTable(table).map((parts) => `#${parts.map((part) => part.toString(16).padStart(2, '0')).join('')}`);
+    assert.deepEqual(written, (layers.length === 3 ? layers : [layers[0], layers[0], layers[0]]).flat(), name);
+    assert.ok(written.every((colour) => colour.length === 7), name);
     for (let layer = 0; layer < 3; layer++) for (let shade = 1; shade < 4; shade++) {
       const [lighter, darker] = [shade - 1, shade].map((one) => brightness(lightTable(table)[layer * 4 + one]));
       assert.ok(darker < lighter, `${name} ${layer} ${shade}`);
@@ -180,6 +191,11 @@ test('the sound is changed to the rate of the browser without a trace', () => {
 test('tones that are too high for the browser are left out, and do not come back as others', () => {
   const [left] = new Resampler(FROM, 44100).push(pairs(tone(30000, FROM, FROM)));
   assert.ok(Math.max(...left.slice(200, 40000)) < 0.002);
+});
+test('a browser with a higher rate gets nothing that was not there', () => {
+  const [left] = new Resampler(FROM, 192000).push(pairs(tone(25000, FROM, FROM)));
+  const { own, rest } = measure(left.slice(600, 600 + 96000), 25000, 192000);
+  assert.ok(own > 0.45 && rest < 0.02, `${own} ${rest}`);
 });
 test('it does not matter in which pieces the sound comes', () => {
   const all = pairs(tone(440, FROM, 6000), tone(550, FROM, 6000));
