@@ -15,10 +15,13 @@ test('the large digits, and the registers that are kept', () => {
 });
 test('the calculator keeps eight of them, the XO-CHIP sixteen', () => {
   assert.notEqual(ran([0xf875], superchip).problem, '');
+  assert.notEqual(ran([0xf885], superchip).problem, '');
   assert.equal(ran([0x6f05, 0xff75], xochip).flags[15], 5);
 });
 test('leaving the interpreter ends the program without a problem', () => {
   const m = ran([0x00fd, 0x6001], superchip, 5);
+  assert.equal(m.stopped, true);
+  assert.equal(m.pc, 0x200);
   assert.equal(m.ended, true);
   assert.equal(m.problem, '');
   assert.equal(m.v[0], 0);
@@ -37,7 +40,7 @@ test('every skip jumps over a whole long instruction, but only on the XO-CHIP', 
 });
 test('a range of registers, in both directions, without moving I', () => {
   const up = ran([0x6111, 0x6222, 0x6333, 0xa300, 0x5132], xochip);
-  assert.deepEqual([...up.memory.subarray(0x300, 0x304)], [0x11, 0x22, 0x33, 0]);
+  assert.deepEqual([...up.memory.subarray(0x300, 0x310)], [0x11, 0x22, 0x33, ...new Array(13).fill(0)]);
   assert.equal(up.i, 0x300);
   const down = ran([0x6111, 0x6222, 0x6333, 0xa300, 0x5312], xochip);
   assert.deepEqual([...down.memory.subarray(0x300, 0x304)], [0x33, 0x22, 0x11, 0]);

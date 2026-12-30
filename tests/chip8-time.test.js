@@ -85,6 +85,11 @@ test('waiting for a key takes one that is pressed anew, when it is let go', () =
   assert.equal(m.v[3], 7);
   assert.equal(m.pc, 0x202);
 });
+test('key 0 can be waited for like any other', () => {
+  const m = machineWith([0x6105, 0xf10a, 0x1204], { speed: 4 });
+  const frames = [0, 1, 1, 2, 2].map((keys) => { m.wish = { ...m.wish, keys }; for (let i = 0; i < 4; i++) m.step(); return m.v[1]; });
+  assert.deepEqual(frames, [5, 5, 5, 0, 0], 'pressing another key meanwhile changes nothing');
+});
 test('timers go on while a program waits for a key', () => {
   const m = machineWith([0x6009, 0xf015, 0xf30a], { speed: 10 });
   for (let i = 0; i < 4; i++) m.runFrame();

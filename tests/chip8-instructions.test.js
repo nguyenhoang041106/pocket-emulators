@@ -113,7 +113,7 @@ test('random numbers keep to the mask, reach every value and follow the seed', (
 });
 test('programs can be as large as the memory allows', () => {
   assert.equal(machineWith(new Array(0x700).fill(0x1200)).memory[0xffe], 0x12);
-  assert.throws(() => machineWith(new Array(0x701).fill(0x1200)), /too large/);
+  assert.throws(() => machineWith(new Array(0x701).fill(0x1200)), /3586 bytes, and there is room for 3584/);
   assert.equal(machineWith(new Array(0x7f00).fill(0x1200), { machine: 'xochip' }).memory[0xfffe], 0x12);
   assert.throws(() => machineWith([]), /empty/);
 });

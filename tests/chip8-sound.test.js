@@ -23,6 +23,12 @@ test('a pattern of its own is played bit by bit, highest first', () => {
   const bit = (n) => samples[1536 + n * 12 + 6]; // the second time round, when the sound has faded in
   assert.deepEqual([0, 1, 2, 3, 4, 5].map((n) => Math.sign(bit(n) - bit(50))), [1, 0, 1, 1, 0, 0]);
 });
+test('all sixteen bytes of a pattern are heard, in their order', () => {
+  const machine = playing({ pattern: Uint8Array.from({ length: 16 }, (_, i) => (i % 3 ? 0 : 0xff)) });
+  const samples = frames(new Voice(48000), machine, 4);
+  const byte = (n) => samples[1536 + n * 96 + 48]; // the second time round
+  assert.deepEqual(Array.from({ length: 16 }, (_, n) => byte(n) > 0), Array.from({ length: 16 }, (_, n) => n % 3 === 0));
+});
 test('no sample is louder than it should be, and the sound begins and ends without a jump', () => {
   const voice = new Voice(48000), machine = playing({ pattern: new Uint8Array(16).fill(0xff) });
   const start = frames(voice, machine, 2);
