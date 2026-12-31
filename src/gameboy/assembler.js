@@ -137,9 +137,8 @@ export function assemble(source) {
   }
 
   source.split(/\r?\n/).forEach((text, index) => attempt(index + 1, () => {
-    const line = index + 1, drawn = /^\s*pic\s+([.0-3]+)\s*(?:;.*)?$/i.exec(text);
-    if (drawn) { picture(drawn[1], line); return; }
-    let list = tokens(text);
+    const line = index + 1, drawn = /^([^;]*?\bpic\s+)([.0-3]+)\s*(?:;.*)?$/i.exec(text);
+    let list = tokens(drawn ? drawn[1] : text); // a row of dots is not made of words
     if (list[1]?.sign === ':' && list[0].name !== undefined) {
       words.label(list[0].name, line, at);
       list = list.slice(2);
@@ -149,6 +148,7 @@ export function assemble(source) {
     if (first.name === undefined) fail('A line begins with a name or an instruction.');
     if (rest[0]?.sign === '=') { words.number(words.take(first.name, line), expression(rest.slice(1)), at); return; }
     const name = first.name.toUpperCase();
+    if (name === 'PIC') { picture(drawn?.[2] ?? fail('PIC needs a row of dots like ..1233.. here.'), line); return; }
     if (NAMES.has(name)) instruction(name, rest, line);
     else if (Object.hasOwn(DATA, name)) DATA[name](rest, line);
     else fail(`${first.name} is not an instruction.`);

@@ -59,14 +59,15 @@ export class Square extends Fading {
     this.wait = this.period() + (wasOn ? 8 : 12);
   }
 
-  /** Some dots pass. Hands back whether something may have changed. */
+  /** Some dots pass. Hands back whether it plays something else now. */
   run(dots) {
     this.wait -= dots;
     if (this.wait > 0) return false;
     this.wait += this.period();
     this.place = (this.place + 1) & 7;
+    const wasUp = this.isUp;
     this.isUp = ((SHAPES[this.r[this.first] >> 6] >> this.place) & 1) !== 0;
-    return true;
+    return this.isUp !== wasUp;
   }
 
   get level() { return this.isUp ? this.volume : 0; }
@@ -97,10 +98,10 @@ export class Wave {
       this.wait += this.period();
       this.place = (this.place + 1) & 31;
     }
-    const byte = this.r[WAVE + (this.place >> 1)];
+    const byte = this.r[WAVE + (this.place >> 1)], { step } = this;
     this.step = this.place & 1 ? byte & 15 : byte >> 4;
     this.isFresh = true;
-    return true;
+    return this.step !== step;
   }
 
   get level() {
@@ -136,10 +137,10 @@ export class Noise extends Fading {
     this.wait += this.period();
     const how = this.r[NR43];
     if (how >> 4 >= 14) return false;
-    const next = ~(this.bits ^ (this.bits >> 1)) & 1;
+    const next = ~(this.bits ^ (this.bits >> 1)) & 1, last = this.bits & 1;
     this.bits = (this.bits >> 1) | (next << 14);
     if (how & 0x08) this.bits = (this.bits & ~0x40) | (next << 6);
-    return true;
+    return (this.bits & 1) !== last;
   }
 
   get level() { return this.bits & 1 ? this.volume : 0; }

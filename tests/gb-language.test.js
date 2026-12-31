@@ -96,7 +96,7 @@ other:
 .again: jr .again
 letters: db "AB", 'C', -1, 0b101
       dw start, 0x1234
-      pic .1230123
+tile: pic .1230123 ; a tile, here called pic ....1111
       ds 3, 0xee
 end:`);
   assert.deepEqual(errors, []);
@@ -123,6 +123,8 @@ test('mistakes are told with their lines, all at once', () => {
   assert.match(mistakes('rst 9'), /1: 9 does not fit here/);
   assert.match(mistakes('org 0x100\nds 4\norg 0x102\nnop'), /4: .*something else already/i);
   assert.match(mistakes('pic 123'), /8/);
+  assert.match(mistakes('pic'), /row of dots/);
+  assert.match(mistakes('pic ..12ab..'), /understood|row of dots/);
   assert.match(mistakes('ld a, [hl'), /missing/);
   assert.match(mistakes('x = y\ny = x'), /explained by itself/);
 });
