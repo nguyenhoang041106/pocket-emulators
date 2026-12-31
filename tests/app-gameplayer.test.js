@@ -63,6 +63,31 @@ test('buttons reach the game with the next frame', () => {
   assert.equal(bus.buttons.held[0x10], 0);
 });
 
+test('what a slow picture leaves undone is made up for by the next ones, up to three pictures', () => {
+  let now = 0, cost = 0; // milliseconds that every look at the clock takes
+  const { player, tick } = playerWith(null, { clock: () => { now += cost; return now; } });
+  const passed = (count) => { const { frame } = player.course; tick(count); return player.course.frame - frame; };
+  player.play();
+  tick(10);
+  cost = 12; // only one piece of each picture is done
+  const slow = passed(2);
+  cost = 0;
+  const both = slow + passed(20);
+  assert.ok(slow <= 1 && both >= 21 && both <= 23, `${slow}, ${both}`);
+  cost = 12;
+  tick(100);
+  cost = 0;
+  const after = passed(20);
+  assert.ok(after >= 22 && after <= 24, `${after}`);
+  player.fast = true;
+  cost = 12;
+  tick(10);
+  cost = 0;
+  player.fast = false;
+  const calm = passed(20);
+  assert.ok(calm >= 19 && calm <= 21, `after going fast it owes nothing: ${calm}`);
+});
+
 // Steps
 
 const CALLS = [

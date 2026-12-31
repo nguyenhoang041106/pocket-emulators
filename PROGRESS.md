@@ -32,7 +32,7 @@ The work is done in three batches. After each one it stops.
 - [x] Firefly Meadow runs the same on mGBA and Gambatte, dot for dot (`tools/compare/firefly.mjs`)
 - [x] Guide and README, and a last review. Small mistakes were planted in the new code to see whether the tests notice them.
 - [x] Registers can be read on narrow screens, too
-- [x] Tests: 959 in all
+- [x] Tests: 960 in all
 - [x] Tried in Chromium at seven to eight window sizes: 59 to 60 pictures a second, also with the debugger open
 
 ## Decisions
@@ -70,7 +70,7 @@ Game Boy:
 - The start picture of the original is not shown. Games start right away.
 - Firefly Meadow lacks the logo that a real Game Boy asks for, so a real one would not start it.
 - "Fast" goes only as fast as the computer can. In the container it was built in, that was about four times instead of eight.
-- In a few of the measurements the sound had one short gap within five seconds. That container has no sound card and a processor that is shared, so it has to be heard on a real computer.
+- When the computer is so busy that a picture takes longer than 12 ms, up to 50 ms of the game are left for the next pictures, so that the sound has no gap. On a computer that is too slow for longer than that, the game runs slower and the sound breaks up. Measured in a container without a sound card, so it still has to be heard on a real computer.
 
 CHIP-8:
 

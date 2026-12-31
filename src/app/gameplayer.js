@@ -5,6 +5,7 @@ const DOTS = 4194304 / 1000; // of the picture, in a millisecond
 const MOST = 100; // milliseconds to catch up at once
 const FAST = 8;
 const BUSY = 12; // milliseconds of work for one picture of the page, so that the browser stays quick
+const LATER = 50; // milliseconds of the game that are left for the next picture then; as much sound waits, see AHEAD in sound.js
 const AT_ONCE = 8000; // dots between two looks at the clock
 
 const EVERY = 6; // frames between two moments that are kept
@@ -46,8 +47,10 @@ export class GamePlayer extends Stepper {
     this.owed += Math.min(ms, MOST) * DOTS * (this.fast ? FAST : 1);
     while (this.owed > 0) {
       this.runFor(Math.min(this.owed, AT_ONCE));
-      if (!this.playing || (this.owed > 0 && this.clock() - start >= BUSY)) this.owed = 0;
+      if (!this.playing) this.owed = 0;
+      if (this.clock() - start >= BUSY) break;
     }
+    this.owed = Math.min(this.owed, this.fast ? 0 : LATER * DOTS);
     this.heard(machine, this.fast);
   }
   runFor(dots) {
