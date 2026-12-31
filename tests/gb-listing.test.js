@@ -17,4 +17,8 @@ test('it begins and ends with the memory', () => {
   assert.deepEqual(places(0x0001, 4, 1), ['0', '1']);
   assert.deepEqual(places(0xfffe, 0, 5), ['fffe', 'ffff']);
   assert.deepEqual(places(0x0106, 2, 1).at(-1), '106', 'also a place inside an instruction can be shown');
+  const [row] = listing((address) => address & 0xff, 0x00ea, 0, 1);
+  assert.deepEqual([row.bytes, row.text], ['EA EB EC', 'LD [0xECEB], A']);
+  const [last] = listing((address) => [0x01, 0x34, 0x12][(address - 0xffff) & 0xffff] ?? 0, 0xffff, 0, 1);
+  assert.deepEqual([last.bytes, last.text], ['01 34 12', 'LD BC, 0x1234'], 'its bytes go on at the beginning');
 });

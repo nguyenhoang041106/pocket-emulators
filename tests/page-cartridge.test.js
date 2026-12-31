@@ -20,6 +20,12 @@ test('the cartridge of the page is played like any other, and is not put on the 
   await p.click('go-home');
   assert.equal(p.shown('recent'), false);
 });
+test('its card shows the title, and its buttons have their names', async () => {
+  const p = await openPage(), canvas = p.cards()[0].querySelector('canvas'), seen = new Set();
+  for (let y = 0; y < 144; y += 2) for (let x = 0; x < 160; x += 2) seen.add(p.colour(x, y, canvas).join());
+  assert.ok(seen.size > 5, `${seen.size} colours`);
+  assert.deepEqual([...p.$('joypad').children].map((one) => one.getAttribute('aria-label')).sort(), ['A', 'B', 'Down', 'Left', 'Right', 'Select', 'Start', 'Up']);
+});
 test('its places have names in the debugger', async () => {
   const p = await begun();
   await p.click('tab-debugger');

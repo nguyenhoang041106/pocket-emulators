@@ -3,6 +3,7 @@ import test from 'node:test';
 import { assemble } from '../src/gameboy/assembler.js';
 import { describe } from '../src/gameboy/disassembler.js';
 import { GameBoy } from '../src/gameboy/gameboy.js';
+import { PORTS } from '../src/gameboy/language.js';
 import { loadCartridge } from '../src/gameboy/cartridge/load.js';
 import { makeRom } from './helpers-cartridge.js';
 
@@ -108,6 +109,26 @@ end:`);
   assert.equal(names.get(0xc002), 'lives');
   assert.equal(names.get(0x0152), 'start.again');
   assert.ok(![...names.values()].includes('SPEED'), 'a number is no place');
+});
+test('the registers of the hardware have their usual names', () => {
+  const groups = { FF00: 'JOYP SB SC', FF04: 'DIV TIMA TMA TAC', FF0F: 'IF', FF10: 'NR10 NR11 NR12 NR13 NR14', FF16: 'NR21 NR22 NR23 NR24 NR30 NR31 NR32 NR33 NR34', FF20: 'NR41 NR42 NR43 NR44 NR50 NR51 NR52',
+    FF40: 'LCDC STAT SCY SCX LY LYC DMA BGP OBP0 OBP1 WY WX', FF4D: 'KEY1', FF4F: 'VBK', FF51: 'HDMA1 HDMA2 HDMA3 HDMA4 HDMA5', FF68: 'BCPS BCPD OCPS OCPD', FF70: 'SVBK', FFFF: 'IE' };
+  const known = Object.entries(groups).flatMap(([first, names]) => names.split(' ').map((name, at) => [name, parseInt(first, 16) + at]));
+  assert.deepEqual([...PORTS], known);
+});
+test('sums, and what goes on at the limits', () => {
+  assert.deepEqual(bytesOf('db (1 | 4) + 0x10, 3 * (2 + 1), ~0 & 15, 6 ^ 3, 1 << 5, 0x80 >> 3', 6), [0x15, 9, 15, 5, 32, 16]);
+  assert.deepEqual(bytesOf('dw -32768, 65535\nds 2\nld hl, -1', 9), [0x00, 0x80, 0xff, 0xff, 0, 0, 0x21, 0xff, 0xff]);
+  assert.deepEqual(bytesOf('ldh a, [c]\nldh [c], a', 2), [0xf2, 0xe2]);
+  assert.deepEqual(bytesOf('SIZE = 2\nds SIZE, 7\nnop', 3), [7, 7, 0]);
+  assert.deepEqual([...assemble('org 0x7ffe\nld a, 1').rom.subarray(0x7ffe)], [0x3e, 1], 'up to the last byte');
+  assert.match(mistakes('dw 65536'), /does not fit/);
+  assert.match(mistakes('dw -32769'), /does not fit/);
+  assert.match(mistakes('ld hl, -32769'), /does not fit/);
+  assert.match(mistakes('ds LATER\nLATER = 5'), /1: .*LATER/);
+  assert.match(mistakes('db "open'), /quotation mark is missing/);
+  assert.match(mistakes("db 'x"), /quotation mark is missing/);
+  assert.match(mistakes('pic 00000004'), /row of dots|understood/);
 });
 test('mistakes are told with their lines, all at once', () => {
   assert.equal(mistakes('ld a, 256\n nonsense a\n ld [bc], b\n jp nowhere'), [

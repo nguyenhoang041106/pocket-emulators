@@ -112,6 +112,28 @@ test('a Color has two banks of tiles, and palettes of its own', async () => {
   assert.deepEqual(p.colour(0, 0, p.$('palettes')), [255, 0, 0, 255]);
   assert.equal(p.register('Speed'), '1');
 });
+test('the first Game Boy has a palette for the background and two for the sprites', async () => {
+  const p = await inside(waitingRom({ bytes: { 0x0150: [0x3e, 0xe4, 0xe0, 0x47, 0x3e, 0x1b, 0xe0, 0x48, 0x3e, 0x24, 0xe0, 0x49, 0x18, 0xfe] } }), 'Palettes.gb', 5);
+  await p.click('step');
+  const row = (group, y) => [0, 1, 2, 3].map((i) => p.colour(group * 5 + i, y, p.$('palettes')).join());
+  const [white, light, dark, black] = row(0, 0), none = '0,0,0,0';
+  assert.equal(new Set([white, light, dark, black, none]).size, 5);
+  assert.deepEqual(row(1, 0), [none, none, none, none]);
+  assert.deepEqual(row(0, 3), [none, dark, light, white]);
+  assert.deepEqual(row(1, 3), [none, light, dark, white]);
+  assert.deepEqual(row(2, 3), [none, none, none, none]);
+});
+test('a tile is shown large as it is in the memory, and the last one can be clicked', async () => {
+  const p = await inside(waitingRom()); await p.click('step');
+  await enter(p, 'memory-at', '0150');
+  const bytes = p.$('dump').textContent.slice(6).split(/ +/), number = (x, y) => [0, 1].reduce((sum, i) => sum + (parseInt(bytes[y * 2 + i], 16) >> 7 - x & 1) * (i + 1), 0);
+  const colours = [0, 1, 2, 3].map(() => new Set());
+  for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) colours[number(x, y)].add(p.colour(x, y, p.$('tile')).join());
+  assert.ok(colours.every((set) => set.size <= 1)); assert.ok(new Set(colours.flatMap((set) => [...set])).size > 1);
+  p.$('tiles').getBoundingClientRect = () => ({ left: 0, top: 0, width: 128, height: 192 });
+  p.$('tiles').dispatchEvent(new p.window.MouseEvent('click', { clientX: 128, clientY: 192, bubbles: true })); await p.settle();
+  assert.match(p.text('tile-about'), /Tile 383 at 97F0/);
+});
 test('the debugger changes with the kind of machine', async () => {
   const p = await inside(waitingRom()); await p.click('step');
   assert.equal(p.shown('tiles'), true); assert.match(p.$('registers').textContent, /^AFBCDEHL$/);

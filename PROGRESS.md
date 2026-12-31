@@ -24,11 +24,16 @@ The work is done in three batches. After each one it stops.
 - [x] Tests: 887 in all
 - [x] Tried in Chromium at eight window sizes, with a program that keeps everything busy: 60 pictures a second, 3 ms of work for each, no gap in the sound
 
-## Batch 3: finish (after that)
+## Batch 3: finish (done, version 1.0.0)
 
-- [ ] Debugger and going back in time for the Game Boy
-- [ ] A demo cartridge of its own, so the page can show a Game Boy program without any game file
-- [ ] Guide, last review, version 1.0.0
+- [x] Going back in time for the Game Boy: up to three minutes, twice as fast as it came, and the save on the cartridge goes along
+- [x] A debugger for the Game Boy: the program as text, breakpoints that know the banks, steps in both directions, registers, memory, tiles, palettes
+- [x] An assembler for the Game Boy, and Firefly Meadow, a game of its own written with it. A test player plays it from the title to the end.
+- [x] Firefly Meadow runs the same on mGBA and Gambatte, dot for dot (`tools/compare/firefly.mjs`)
+- [x] Guide and README, and a last review. Small mistakes were planted in the new code to see whether the tests notice them.
+- [x] Registers can be read on narrow screens, too
+- [x] Tests: 959 in all
+- [x] Tried in Chromium at seven to eight window sizes: 59 to 60 pictures a second, also with the debugger open
 
 ## Decisions
 
@@ -41,6 +46,8 @@ The work is done in three batches. After each one it stops.
 - The sound decides the pace of nothing: the game follows the clock on the wall, and the sound is stretched by at most half a hundredth to stay 50 ms ahead.
 - The softening of flicker is on at first, because many CHIP-8 games erase and draw everything in every frame. A paused picture is always exact.
 - No games and no test programs of other people are included.
+- Going back keeps ten moments for each second, of which only the parts that changed are new. Three minutes are the limit for the Game Boy, and ten for the CHIP-8, which is much smaller.
+- The assembler for the Game Boy is not offered in the editor. It knows what Firefly Meadow needs: a cartridge of 32 KB without banks.
 
 ## Where the emulators disagree
 
@@ -61,6 +68,9 @@ Game Boy:
 - Cartridge chips other than MBC1, MBC2, MBC3 and MBC5 are refused with a message.
 - On the first Game Boy, starting the third channel again while it plays can damage its memory. That is not copied.
 - The start picture of the original is not shown. Games start right away.
+- Firefly Meadow lacks the logo that a real Game Boy asks for, so a real one would not start it.
+- "Fast" goes only as fast as the computer can. In the container it was built in, that was about four times instead of eight.
+- In a few of the measurements the sound had one short gap within five seconds. That container has no sound card and a processor that is shared, so it has to be heard on a real computer.
 
 CHIP-8:
 

@@ -71,13 +71,14 @@ npm run build
 
 ## How it is tested
 
-887 tests, which need about half a minute.
+959 tests, which need one to two minutes.
 
 The Game Boy:
 
 - every instruction with its time, and each part of the hardware on its own, on both machines
 - the picture against two emulators written by others: mGBA (first Game Boy, 200 random programs, no dot different) and Gambatte (Color, 3,000 random programs with 69 million dots, no dot different)
 - the processor, memory chips, interrupts, saves and the Color hardware against mGBA, and the sound against Gambatte. `tools/compare` has the programs for this, and PROGRESS.md the few cases in which the emulators disagree.
+- Firefly Meadow for longer than a whole game, on both machines, against mGBA and Gambatte: all 32 pictures that were compared are the same in every dot, and the memory of the game in every byte
 - the built page with small games made up by the tests
 
 The CHIP-8:
@@ -88,7 +89,7 @@ The CHIP-8:
 - the three games, played by small test players
 - the built page in jsdom, with a real canvas: every button, key, file and setting
 
-The CHIP-8 was not compared with another person's emulator or with the public test programs. **The Game Boy has not run a commercial game or a public test program**, only programs made for these tests.
+The CHIP-8 was not compared with another person's emulator or with the public test programs. **The Game Boy has not run a commercial game or a public test program**, only programs made for this project.
 
 ## License
 

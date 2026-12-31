@@ -212,6 +212,10 @@ kbd {
   #pad { grid-template-columns: repeat(8, 52px); }
   #transport { grid-template-columns: repeat(4, auto); }
 }
+@media (max-width: 430px) {
+  #registers, #values { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 350px) { #joypad { grid-template-columns: 42px 42px 42px 10px 66px 66px; } }
 </style>
 </head>
 <body data-tab="program">
