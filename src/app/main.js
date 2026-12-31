@@ -109,7 +109,7 @@ async function attempt(action) {
     if (!isKnown) console.error(error);
   }
 }
-const showShelf = () => fillShelf($('shelf'), programs.shelf, { open: (card) => programs.open(card) });
+const showShelf = () => fillShelf($('shelf'), [...games.shelf, ...programs.shelf], { open: (card) => attempt(() => card.open()) });
 function showRecent() {
   $('recent').hidden = !recent.length;
   fillShelf($('recent-cards'), recent.map((entry) => kinds[entry.kind].toCard(entry)), {

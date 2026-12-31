@@ -61,8 +61,8 @@ begin:    di
           ld   b, a
           call dark_screen
           xor  a
-          ld   hl, 0xC000
-          ld   de, 0x1000
+          ld   hl, objects
+          ld   de, 0x200
           call fill
           ld   a, b
           or   a
@@ -77,6 +77,8 @@ begin:    di
           call load_tiles
           call load_scene
           call load_best
+          ld   hl, title_words
+          call say_all
           call start_sound
           ld   hl, seed
           ld   [hl], 77
@@ -105,13 +107,11 @@ begin:    di
 
 ; --- The title, the game and its end ----------------------------------------------
 
-title:    ld   hl, title_words
-          call say_all
-.wait:    call frame
+title:    call frame
           call move_flies
           ld   a, [pressed]
           bit  START, a
-          jr   z, .wait
+          jr   z, title
 
 play:     ld   hl, seed         ; the time of the press makes every game different
           ldh  a, [DIV]
@@ -947,7 +947,7 @@ copy_end:
 
 load_tiles:
           ld   hl, 0x8000
-          ld   de, 0x1800
+          ld   de, 0x600
           xor  a
           call fill
           ld   hl, sprites

@@ -1,7 +1,10 @@
 // The Game Boy on the page: its games, what their cartridges keep, and its colours.
+import { assemble } from '../gameboy/assembler.js';
 import { loadBattery, saveBattery } from '../gameboy/cartridge/battery.js';
 import { loadCartridge } from '../gameboy/cartridge/load.js';
 import { GameBoy } from '../gameboy/gameboy.js';
+import { CARTRIDGES } from '../gameboy/programs/index.js';
+import { crc32 } from '../shared/crc32.js';
 import { MomentError, pack, unpack } from '../shared/moment.js';
 import { buttonFor, BUTTONS, pressed } from './buttons.js';
 import { download, FileError, fileName } from './files.js';
@@ -13,15 +16,18 @@ import { $, make, tell } from './page.js';
 
 const MACHINES = { first: 'Game Boy', color: 'Game Boy Color' }; // in saved moments, too
 const SHAPE = [WIDTH, HEIGHT];
+const DOTS = 154 * 456, STILL = 8 * DOTS; // one frame, and the time until the picture on the card of a cartridge
 
 const seconds = () => Date.now() / 1000;
 const size = (bytes) => (bytes < 1024 * 1024 ? `${bytes / 1024} KB` : `${bytes / 1024 / 1024} MB`);
 const madeFor = ({ color, colorOnly }) => (colorOnly ? 'Made only for the Game Boy Color' : color ? 'Made for the Game Boy Color and the first one' : 'Made for the first Game Boy');
+const numberOf = (id) => id.toString(16).padStart(8, '0');
 const same = (a, b) => a.length === b.length && a.every((value, at) => value === b[at]);
 
 /**
  * One of the two sides of the page, see `desk` in main.js. A session here is
- * { kind, program, settings, player, cartridge, keeper }.
+ * { kind, program, settings, player, cartridge, keeper }, and the names of the
+ * places in the game if the page knows them.
  */
 export function createGames(desk) {
   const { note, sound, store } = desk;
@@ -41,7 +47,7 @@ export function createGames(desk) {
       const bytes = saveBattery(cartridge, seconds());
       if (bytes) store.put(`battery/${program.crc}`, { bytes, when: Date.now() });
     });
-    return { kind, program, settings, player, cartridge, keeper };
+    return { kind, program, settings, player, cartridge, keeper, names: program.names };
   }
   /** The same game from its start, with what its cartridge has now or with something else. */
   function again({ program, settings, cartridge, player }, battery = saveBattery(cartridge, seconds())) {
@@ -50,19 +56,40 @@ export function createGames(desk) {
     return next;
   }
 
-  async function open(rom, name) {
+  /** `own` is what the page knows of its own cartridges, which it never has to remember. */
+  async function open(rom, name, own = null) {
     const { id, header, warnings } = loadCartridge(rom); // refuses what is no game
-    const crc = id.toString(16).padStart(8, '0'), about = `${madeFor(header)}, ${size(rom.length)}.`;
+    const crc = numberOf(id), about = own?.about ?? `${madeFor(header)}, ${size(rom.length)}.`;
     const isLate = desk.claim();
     const [chosen, battery] = await Promise.all([store.get(`settings/${crc}`), store.get(`battery/${crc}`)]);
     if (isLate()) return;
     const { session } = desk, runs = session?.kind === kind && session.program.crc === crc;
-    const program = { crc, name, rom, header, warnings, about };
+    const program = { crc, name, rom, header, warnings, about, names: own?.names };
     const next = start(program, cleanGameSettings(chosen, header), runs ? saveBattery(session.cartridge, seconds()) : battery?.bytes);
-    store.put(`rom/${crc}`, rom);
-    desk.remember({ kind: kind.name, crc, name, about: MACHINES[next.settings.model], ...lookOf(next) });
+    if (!shelf.some((one) => one.crc === crc)) {
+      store.put(`rom/${crc}`, rom);
+      desk.remember({ kind: kind.name, crc, name, about: MACHINES[next.settings.model], ...lookOf(next) });
+    }
     desk.replace(next, session && `${session.program.name} was closed.`);
   }
+
+  const shelf = CARTRIDGES.map(({ source, ...card }) => {
+    const { rom, names } = assemble(source), about = card.about;
+    return {
+      ...card, rom, names, crc: numberOf(crc32(rom)), shape: SHAPE,
+      preview(canvas) {
+        const machine = new GameBoy(loadCartridge(rom)), { ppu, sound: ears } = machine.bus;
+        const goOn = (dots) => {
+          for (let left = dots / 4; left > 0;) left -= machine.step();
+          ears.take();
+          drawGame(canvas, ppu.screen, tableOf({ model: 'color', tone: 'Bright' }));
+        };
+        goOn(STILL);
+        return () => goOn(DOTS);
+      },
+      open: () => open(rom, card.name, { names, about }),
+    };
+  });
 
   // --- The picture and the buttons -------------------------------------------------------------
 
@@ -122,6 +149,7 @@ export function createGames(desk) {
   const kind = {
     name: 'game',
     shape: SHAPE,
+    shelf,
     keyFor: buttonFor,
     inside: insideGameBoy,
     openFile: open, openBattery, pictureOf, lookOf,
@@ -170,9 +198,9 @@ export function createGames(desk) {
     knows: (machine) => Object.values(MACHINES).includes(machine),
     async openMoment(bytes, { machine, program: crc, note: given }, text) {
       if (mine()?.program.crc !== crc) {
-        const entry = desk.recent.find((one) => one.crc === crc);
-        if (!entry) throw new MomentError(`This moment belongs to ${given?.name ?? 'another game'}. Open that game first, and then this file.`);
-        await kind.openCard(entry); // with what its cartridge keeps, so that there is a way back to that
+        const own = shelf.find((one) => one.crc === crc), entry = desk.recent.find((one) => one.crc === crc);
+        if (!own && !entry) throw new MomentError(`This moment belongs to ${given?.name ?? 'another game'}. Open that game first, and then this file.`);
+        await (own ? own.open() : kind.openCard(entry)); // with what its cartridge keeps, so that there is a way back to that
         if (mine()?.program.crc !== crc) return; // something else was opened meanwhile
       }
       const session = mine(), { cartridge } = session;

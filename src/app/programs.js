@@ -181,7 +181,7 @@ export function createPrograms(desk) {
   const kind = {
     name: 'chip8',
     shape: SHAPE,
-    shelf: shelf.map(toCard),
+    shelf: shelf.map((program) => ({ ...toCard(program), open: () => open(program) })),
     keyFor,
     inside: insideChip8,
     open, openFile, edit, toCard,

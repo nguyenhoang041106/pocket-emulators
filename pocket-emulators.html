@@ -1295,8 +1295,405 @@ function readBytes(file) {
 return { FileError, kindOf, fileName, withoutEnding, download, readBytes };
 })();
 
-// src/gameboy/blockcopy.js
+// src/shared/language.js
 const module15 = (() => {
+// What the assemblers of all machines have in common: words, sums and names.
+
+/** A mistake in the source text. */
+class Mistake extends Error {}
+const fail = (message) => { throw new Mistake(message); };
+
+/** Makes a function that cuts a line into words. `square` is a pattern for what this language has in square brackets. */
+function tokenizer(square) {
+  const TOKEN = new RegExp(String.raw`\s*(?:(;.*)|"((?:[^"\\]|\\.)*)"|'(\\?.)'|%([.#]+)|(0x[\da-f]+|\$[\da-f]+|#[\da-f]+|0b[01]+|\d+)(?!\w)|(\.?[a-z_][\w]*)|(${square})|(<<|>>|[-+*/&|^~(),:=]))`, 'iy');
+  return (line) => {
+    const found = [];
+    TOKEN.lastIndex = 0;
+    while (TOKEN.lastIndex < line.length) {
+      const from = TOKEN.lastIndex, match = TOKEN.exec(line);
+      if (!match) {
+        const rest = line.slice(from).trim();
+        if (!rest) break;
+        fail(rest[0] === '"' || rest[0] === "'" ? 'A quotation mark is missing.' : `${rest.split(/\s/)[0]} is not understood here.`);
+      }
+      const [, comment, text, letter, dots, digits, name, bracket, sign] = match;
+      if (comment !== undefined) break;
+      if (text !== undefined) found.push({ text: text.replace(/\\(.)/g, '$1') });
+      else if (letter !== undefined) found.push({ value: letter.at(-1).charCodeAt(0) });
+      else if (dots) found.push({ dots });
+      else if (digits) found.push({ value: Number(digits.replace(/^[$#]/, '0x')) });
+      else if (name) found.push({ name });
+      else found.push({ sign: bracket ? bracket.replace(/\s/g, '').toUpperCase() : sign });
+    }
+    return found;
+  };
+}
+
+/** Splits a list of tokens at the commas that are not in brackets. */
+function split(list) {
+  if (!list.length) return [];
+  const parts = [[]];
+  let depth = 0;
+  for (const token of list) {
+    if (token.sign === '(') depth++;
+    if (token.sign === ')') depth--;
+    if (token.sign === ',' && depth === 0) parts.push([]); else parts.at(-1).push(token);
+  }
+  return parts;
+}
+
+const BINDS = [['|'], ['^'], ['&'], ['<<', '>>'], ['+', '-'], ['*', '/']];
+const WORK = {
+  '|': (a, b) => a | b, '^': (a, b) => a ^ b, '&': (a, b) => a & b, '<<': (a, b) => a << b, '>>': (a, b) => a >> b,
+  '+': (a, b) => a + b, '-': (a, b) => a - b, '*': (a, b) => a * b, '/': (a, b) => (b ? Math.trunc(a / b) : fail('This divides by zero.')),
+};
+/** Reads something to work out. Returns a function that does it once the names are known. */
+function expression(list) {
+  let at = 0;
+  const is = (sign) => list[at]?.sign === sign;
+  const expect = (sign) => { if (!is(sign)) fail(`A ${sign} is missing.`); at++; };
+  function single() {
+    const token = list[at++];
+    if (!token) fail('Something is missing at the end.');
+    if (token.value !== undefined) return () => token.value;
+    if (token.sign === '-') { const of = single(); return (names) => -of(names); }
+    if (token.sign === '~') { const of = single(); return (names) => ~of(names); }
+    if (token.sign === '(') { const of = level(0); expect(')'); return of; }
+    if (token.name === undefined) fail(`${token.sign ?? 'This'} is not understood here.`);
+    const part = token.name.toLowerCase();
+    if ((part === 'low' || part === 'high') && is('(')) {
+      at++;
+      const of = level(0);
+      expect(')');
+      return (names) => (part === 'low' ? of(names) & 255 : of(names) >> 8 & 255);
+    }
+    if (part === 'here') return (names) => names.here;
+    return (names) => names.find(token.name);
+  }
+  function level(depth) {
+    if (depth === BINDS.length) return single();
+    let left = level(depth + 1);
+    while (BINDS[depth].includes(list[at]?.sign)) {
+      const work = WORK[list[at++].sign], a = left, b = level(depth + 1);
+      left = (names) => work(a(names), b(names));
+    }
+    return left;
+  }
+  const result = level(0);
+  if (at < list.length) fail(`${list[at].name ?? list[at].sign ?? list[at].value ?? 'The end'} is not understood here.`);
+  return result;
+}
+
+/** Everything in a text that has a name. A name with a dot before it belongs to the last place without one. */
+class Names {
+  group = '';
+  labels = new Map(); // name: place
+  numbers = new Map(); // name: { of, names } for "name = something"
+  taken = new Map(); // name: line
+
+  /** `check` fails for what cannot be a name, and `look` knows or refuses names that the text itself does not explain. */
+  constructor({ check, look }) { Object.assign(this, { check, look }); }
+
+  full(name, group = this.group) { return name[0] === '.' ? group + name : name; }
+  take(short, line) {
+    const name = this.full(short);
+    this.check(name);
+    if (this.taken.has(name)) fail(`${name} is already used in line ${this.taken.get(name)}.`);
+    if (name[0] === '.') fail(`${name} needs a name without a dot before it.`);
+    this.taken.set(name, line);
+    return name;
+  }
+  label(short, line, at) {
+    const name = this.take(short, line);
+    this.labels.set(name, at);
+    if (short[0] !== '.') this.group = name;
+  }
+  number(name, of, here) { this.numbers.set(name, { of, here, group: this.group }); }
+
+  /** What names stand for, seen from one place. `isEarly` is for a value that is needed before the whole text was read. */
+  view(here, isEarly = false, group = this.group, busy = []) {
+    return {
+      here,
+      find: (short) => {
+        const name = this.full(short, group), known = this.labels.get(name) ?? this.look(name);
+        if (known !== undefined) return known;
+        const entry = this.numbers.get(name);
+        if (!entry) return fail(isEarly ? `${short} has to be known before this line.` : `There is nothing called ${short}.`);
+        if (busy.includes(name)) fail(`${name} is explained by itself.`);
+        return entry.of(this.view(entry.here, isEarly, entry.group, [...busy, name]));
+      },
+    };
+  }
+  /** Works every number out, also those that are not used. `attempt` is told the line, and what to do. */
+  tryAll(attempt) {
+    for (const [name, { of, here, group }] of this.numbers) attempt(this.taken.get(name), () => of(this.view(here, false, group, [name])));
+  }
+  /** The first name of every place. */
+  places() {
+    const names = new Map();
+    for (const [name, place] of this.labels) if (!names.has(place)) names.set(place, name);
+    return names;
+  }
+}
+return { Mistake, fail, tokenizer, split, expression, Names };
+})();
+
+// src/gameboy/language.js
+const module16 = (() => {
+// The language of the Game Boy's processor: how each of its instructions is written.
+
+const R = ['B', 'C', 'D', 'E', 'H', 'L', '[HL]', 'A'];
+const PAIRS = ['BC', 'DE', 'HL', 'SP'], CONDITIONS = ['NZ', 'Z', 'NC', 'C'];
+
+/**
+ * What the operands stand for that are not words of the language:
+ * n8, n16   a number in the next one or two bytes
+ * near      a place, as the distance from the next instruction
+ * [n16]     what is at a place
+ * [port]    what is at a place from FF00 on, with one byte
+ * step      a number that is added, from -128 to 127
+ * SP+step   the same, added to SP
+ * a number  only this one
+ */
+const LENGTHS = { n8: 1, n16: 2, near: 1, '[n16]': 2, '[port]': 1, step: 1, 'SP+step': 1 };
+
+/** The instructions by their first byte, each as its name and its operands. Eleven bytes stand for none. */
+const PLAIN = new Array(256).fill(null);
+/** And by the byte after CB. */
+const EXTENDED = Array.from({ length: 256 }, (_, code) => {
+  const target = R[code & 7], bit = code >> 3 & 7;
+  return code < 0x40 ? [['RLC', 'RRC', 'RL', 'RR', 'SLA', 'SRA', 'SWAP', 'SRL'][bit], target] : [[, 'BIT', 'RES', 'SET'][code >> 6], bit, target];
+});
+
+const put = (code, ...form) => { PLAIN[code] = form; };
+for (const [code, name] of Object.entries({
+  0x00: 'NOP', 0x07: 'RLCA', 0x0f: 'RRCA', 0x10: 'STOP', 0x17: 'RLA', 0x1f: 'RRA', 0x27: 'DAA', 0x2f: 'CPL', 0x37: 'SCF', 0x3f: 'CCF',
+  0xc9: 'RET', 0xd9: 'RETI', 0xf3: 'DI', 0xfb: 'EI',
+})) put(code, name);
+put(0x08, 'LD', '[n16]', 'SP');
+put(0x18, 'JR', 'near');
+PAIRS.forEach((pair, at) => {
+  const row = at << 4, place = ['[BC]', '[DE]', '[HL+]', '[HL-]'][at], kept = ['BC', 'DE', 'HL', 'AF'][at];
+  put(row | 0x01, 'LD', pair, 'n16');
+  put(row | 0x02, 'LD', place, 'A');
+  put(row | 0x03, 'INC', pair);
+  put(row | 0x09, 'ADD', 'HL', pair);
+  put(row | 0x0a, 'LD', 'A', place);
+  put(row | 0x0b, 'DEC', pair);
+  put(row | 0xc1, 'POP', kept);
+  put(row | 0xc5, 'PUSH', kept);
+});
+CONDITIONS.forEach((condition, at) => {
+  const row = at << 3;
+  put(row | 0x20, 'JR', condition, 'near');
+  put(row | 0xc0, 'RET', condition);
+  put(row | 0xc2, 'JP', condition, 'n16');
+  put(row | 0xc4, 'CALL', condition, 'n16');
+});
+R.forEach((target, at) => {
+  const row = at << 3;
+  put(row | 0x04, 'INC', target);
+  put(row | 0x05, 'DEC', target);
+  put(row | 0x06, 'LD', target, 'n8');
+  R.forEach((from, other) => { put(0x40 | row | other, 'LD', target, from); });
+  const form = [['ADD', 'A'], ['ADC', 'A'], ['SUB'], ['SBC', 'A'], ['AND'], ['XOR'], ['OR'], ['CP']][at];
+  R.forEach((from, other) => { put(0x80 | row | other, ...form, from); });
+  put(row | 0xc6, ...form, 'n8');
+  put(row | 0xc7, 'RST', row);
+});
+put(0x76, 'HALT');
+put(0xc3, 'JP', 'n16');
+put(0xcd, 'CALL', 'n16');
+put(0xe0, 'LDH', '[port]', 'A');
+put(0xe2, 'LDH', '[C]', 'A');
+put(0xe8, 'ADD', 'SP', 'step');
+put(0xe9, 'JP', 'HL');
+put(0xea, 'LD', '[n16]', 'A');
+put(0xf0, 'LDH', 'A', '[port]');
+put(0xf2, 'LDH', 'A', '[C]');
+put(0xf8, 'LD', 'HL', 'SP+step');
+put(0xf9, 'LD', 'SP', 'HL');
+put(0xfa, 'LD', 'A', '[n16]');
+
+/** The registers of the machine around the processor, by the names that everybody uses. */
+const PORTS = new Map(Object.entries({
+  JOYP: 0x00, SB: 0x01, SC: 0x02, DIV: 0x04, TIMA: 0x05, TMA: 0x06, TAC: 0x07, IF: 0x0f,
+  NR10: 0x10, NR11: 0x11, NR12: 0x12, NR13: 0x13, NR14: 0x14, NR21: 0x16, NR22: 0x17, NR23: 0x18, NR24: 0x19,
+  NR30: 0x1a, NR31: 0x1b, NR32: 0x1c, NR33: 0x1d, NR34: 0x1e, NR41: 0x20, NR42: 0x21, NR43: 0x22, NR44: 0x23, NR50: 0x24, NR51: 0x25, NR52: 0x26,
+  LCDC: 0x40, STAT: 0x41, SCY: 0x42, SCX: 0x43, LY: 0x44, LYC: 0x45, DMA: 0x46, BGP: 0x47, OBP0: 0x48, OBP1: 0x49, WY: 0x4a, WX: 0x4b,
+  KEY1: 0x4d, VBK: 0x4f, HDMA1: 0x51, HDMA2: 0x52, HDMA3: 0x53, HDMA4: 0x54, HDMA5: 0x55, BCPS: 0x68, BCPD: 0x69, OCPS: 0x6a, OCPD: 0x6b, SVBK: 0x70, IE: 0xff,
+}).map(([name, at]) => [name, 0xff00 | at]));
+return { LENGTHS, PLAIN, EXTENDED, PORTS };
+})();
+
+// src/gameboy/assembler.js
+const module17 = (() => {
+const { expression, fail, Mistake, Names, split, tokenizer } = module15;
+const { EXTENDED, LENGTHS, PLAIN, PORTS } = module16;
+
+const SIZE = 0x8000; // of a cartridge without banks
+
+/** The first bytes of all instructions that are written in the same way, apart from their numbers. */
+const FORMS = new Map();
+const NAMES = new Set(), WORDS = new Set();
+[PLAIN, EXTENDED].forEach((table, isExtended) => table.forEach((form, code) => {
+  if (!form) return;
+  const [name, ...operands] = form, key = [name, ...operands.map(outline)].join(' ');
+  if (!FORMS.has(key)) FORMS.set(key, []);
+  FORMS.get(key).push({ codes: isExtended ? [0xcb, code] : name === 'STOP' ? [code, 0] : [code], operands });
+  NAMES.add(name);
+  for (const operand of operands) if (typeof operand === 'string' && !(operand in LENGTHS)) WORDS.add(operand);
+}));
+/** What can be seen of an operand before the numbers are known. */
+function outline(operand) {
+  if (operand === '[n16]' || operand === '[port]') return '[#]';
+  if (operand === 'SP+step') return 'SP#';
+  return typeof operand === 'number' || operand in LENGTHS ? '#' : operand;
+}
+
+const tokens = tokenizer(String.raw`\[\s*hl\s*[-+]\s*\]|[[\]]`);
+const lowHigh = (word) => [word & 255, word >> 8 & 255];
+
+/**
+ * Turns a source text into a cartridge of 32 KB without banks.
+ *
+ * ORG says where to go on, and may also name a place in the RAM, where DS only
+ * keeps room. Returns the bytes, all mistakes with their lines, and the names of
+ * the places.
+ */
+function assemble(source) {
+  const errors = [], items = []; // items: { line, at, size, write, names }
+  const rom = new Uint8Array(SIZE), isTaken = new Uint8Array(SIZE);
+  const words = new Names({
+    check(name) {
+      if (WORDS.has(name.toUpperCase())) fail(`${name} is a register or a condition, so it cannot be a name.`);
+      if (PORTS.has(name.toUpperCase()) || name.toLowerCase() === 'here') fail(`${name} is already the name of something else.`);
+    },
+    look: (name) => PORTS.get(name.toUpperCase()),
+  });
+  let at = 0;
+
+  const attempt = (line, action) => {
+    try { action(); } catch (error) {
+      if (!(error instanceof Mistake)) throw error;
+      errors.push({ line, message: error.message });
+    }
+  };
+  const value = (of, from, to, names) => {
+    const result = of(names);
+    return result >= from && result <= to ? result : fail(`${result} does not fit here. It has to be from ${from} to ${to}.`);
+  };
+  const early = (list, from, to) => value(expression(list), from, to, words.view(at, true));
+  function add(line, size, write) {
+    if (at >= SIZE) fail('This place is not on the cartridge. There, only DS can be used, to keep room.');
+    if (at + size > SIZE) fail('The cartridge is full. It has room for 32 KB.');
+    if (isTaken.subarray(at, at + size).some((taken) => taken)) fail('There is something else already at this place.');
+    isTaken.fill(1, at, at + size);
+    items.push({ line, at, size, write, names: words.view(at) });
+    at += size;
+  }
+
+  function operand(list) {
+    const [first] = list;
+    if (!first) fail('Something is missing between the commas.');
+    if (first.sign?.startsWith('[HL')) return { key: first.sign };
+    if (first.sign === '[') {
+      if (list.at(-1).sign !== ']') fail('A ] is missing.');
+      const inside = list.slice(1, -1), word = `[${inside[0]?.name?.toUpperCase()}]`;
+      return inside.length === 1 && WORDS.has(word) ? { key: word } : { key: '[#]', of: expression(inside) };
+    }
+    const word = first.name?.toUpperCase();
+    if (list.length === 1 && WORDS.has(word)) return { key: word };
+    if (word === 'SP') return { key: 'SP#', of: expression([{ value: 0 }, ...list.slice(1)]) };
+    return { key: '#', of: expression(list) };
+  }
+  function instruction(name, list, line) {
+    const given = split(list).map(operand), forms = FORMS.get([name, ...given.map(({ key }) => key)].join(' '));
+    if (!forms) fail(`${name} cannot be written like this.`);
+    const [{ codes, operands }] = forms, size = codes.length + operands.reduce((sum, kind) => sum + (LENGTHS[kind] ?? 0), 0);
+    add(line, size, (names) => {
+      let first = codes;
+      const more = operands.flatMap((kind, i) => {
+        const { of } = given[i];
+        switch (kind) {
+          case 'n8': return [value(of, -128, 255, names) & 255];
+          case 'n16': case '[n16]': return lowHigh(value(of, -32768, 65535, names));
+          case '[port]': return [value(of, 0xff00, 0xffff, names) & 255];
+          case 'step': case 'SP+step': return [value(of, -128, 127, names) & 255];
+          case 'near': {
+            const far = ((of(names) - names.here - size) << 16) >> 16; // the addresses go around
+            return far >= -128 && far <= 127 ? [far & 255] : fail('This is too far away for JR. JP reaches it.');
+          }
+          default:
+        }
+        if (typeof kind !== 'number') return [];
+        const wanted = of(names), form = forms.find((one) => one.operands[i] === wanted);
+        first = (form ?? fail(`${wanted} does not fit here. It can be ${forms.map((one) => one.operands[i]).filter((one, n, all) => all.indexOf(one) === n).join(', ')}.`)).codes;
+        return [];
+      });
+      return [...first, ...more];
+    });
+  }
+
+  const DATA = {
+    DB(list, line) {
+      if (!list.length) fail('DB needs something to put here.');
+      const parts = split(list).map((part) => {
+        const [{ text } = fail('Something is missing between the commas.')] = part;
+        if (part.length === 1 && text !== undefined) return { size: text.length, write: () => [...text].map((letter) => letter.charCodeAt(0) & 255) };
+        const of = expression(part);
+        return { size: 1, write: (names) => [value(of, -128, 255, names) & 255] };
+      });
+      add(line, parts.reduce((sum, { size }) => sum + size, 0), (names) => parts.flatMap(({ write }) => write(names)));
+    },
+    DW(list, line) {
+      if (!list.length) fail('DW needs something to put here.');
+      const parts = split(list).map(expression);
+      add(line, parts.length * 2, (names) => parts.flatMap((of) => lowHigh(value(of, -32768, 65535, names))));
+    },
+    DS(list, line) {
+      const [length, fill] = split(list);
+      if (!length) fail('DS needs a number of bytes.');
+      const size = early(length, 0, 0x8000), of = fill && expression(fill);
+      if (at >= SIZE) at += size; else add(line, size, (names) => new Array(size).fill(of ? value(of, -128, 255, names) & 255 : 0));
+    },
+    ORG(list) { at = early(list, 0, 0xffff); },
+  };
+  /** Eight dots of a tile in four shades. */
+  function picture(row, line) {
+    if (row.length !== 8) fail(`A row of a tile has 8 dots, and this one has ${row.length}.`);
+    const dots = [...row].map((dot) => (dot === '.' ? 0 : Number(dot)));
+    add(line, 2, () => [1, 2].map((plane) => dots.reduce((sum, dot) => sum * 2 + (dot & plane ? 1 : 0), 0)));
+  }
+
+  source.split(/\r?\n/).forEach((text, index) => attempt(index + 1, () => {
+    const line = index + 1, drawn = /^([^;]*?\bpic\s+)([.0-3]+)\s*(?:;.*)?$/i.exec(text);
+    let list = tokens(drawn ? drawn[1] : text); // a row of dots is not made of words
+    if (list[1]?.sign === ':' && list[0].name !== undefined) {
+      words.label(list[0].name, line, at);
+      list = list.slice(2);
+    }
+    if (!list.length) return;
+    const [first, ...rest] = list;
+    if (first.name === undefined) fail('A line begins with a name or an instruction.');
+    if (rest[0]?.sign === '=') { words.number(words.take(first.name, line), expression(rest.slice(1)), at); return; }
+    const name = first.name.toUpperCase();
+    if (name === 'PIC') { picture(drawn?.[2] ?? fail('PIC needs a row of dots like ..1233.. here.'), line); return; }
+    if (NAMES.has(name)) instruction(name, rest, line);
+    else if (Object.hasOwn(DATA, name)) DATA[name](rest, line);
+    else fail(`${first.name} is not an instruction.`);
+  }));
+
+  for (const { line, at: place, write, names } of items) attempt(line, () => rom.set(write(names), place));
+  words.tryAll(attempt);
+  errors.sort((a, b) => a.line - b.line);
+  return { rom, errors, names: words.places() };
+}
+return { assemble };
+})();
+
+// src/gameboy/blockcopy.js
+const module18 = (() => {
 const HDMA1 = 0x51, HDMA2 = 0x52, HDMA3 = 0x53, HDMA5 = 0x55; // registers, from ff00 on
 const BLOCK = 16;
 
@@ -1367,7 +1764,7 @@ return { BlockCopy };
 })();
 
 // src/gameboy/buttons.js
-const module16 = (() => {
+const module19 = (() => {
 const P1 = 0x00;
 const REQUESTS = 0x0f; // the interrupts that wait, among the registers
 const BUTTON_REQUEST = 0x10;
@@ -1426,7 +1823,7 @@ return { Buttons };
 })();
 
 // src/gameboy/io.js
-const module17 = (() => {
+const module20 = (() => {
 /**
  * The registers at ff00 to ff7f: for each one its value after the start-up
  * program, the bits a game can write, and the bits that always read as 1.
@@ -1534,7 +1931,7 @@ return { IoRegisters };
 })();
 
 // src/gameboy/link.js
-const module18 = (() => {
+const module21 = (() => {
 const SB = 0x01, SC = 0x02;
 const REQUESTS = 0x0f; // the interrupts that wait, among the registers
 const LINK_REQUEST = 0x08;
@@ -1575,7 +1972,7 @@ return { Link };
 })();
 
 // src/gameboy/palettes.js
-const module19 = (() => {
+const module22 = (() => {
 const DATA = 1; // each of the two kinds has an index at an even place and the byte there at the next one
 const BCPS = 0x68, OCPS = 0x6a;
 
@@ -1624,7 +2021,7 @@ return { Palettes };
 })();
 
 // src/gameboy/ppu.js
-const module20 = (() => {
+const module23 = (() => {
 const LCDC = 0x40, STAT = 0x41, SCY = 0x42, SCX = 0x43, LY = 0x44, LYC = 0x45;
 const BGP = 0x47, OBP0 = 0x48, OBP1 = 0x49, WY = 0x4a, WX = 0x4b;
 const REQUESTS = 0x0f; // the interrupts that wait, among the registers
@@ -1962,7 +2359,7 @@ return { Ppu };
 })();
 
 // src/gameboy/mixer.js
-const module21 = (() => {
+const module24 = (() => {
 const DOTS = 64; // for each pair of samples, which makes 65536 pairs in a second
 const MOST = 8192; // pairs that are kept until somebody takes them
 const KEEPS = 0.999958 ** DOTS; // how much of an even level is left after that time, as on the original
@@ -2015,7 +2412,7 @@ return { Mixer };
 })();
 
 // src/gameboy/channels.js
-const module22 = (() => {
+const module25 = (() => {
 const NR30 = 0x1a, NR32 = 0x1c, NR43 = 0x22, WAVE = 0x30; // registers, from ff00 on
 const DOWN = 0x08; // in a volume register, when this bit is off
 const SHAPES = [0b10000000, 0b10000001, 0b11100001, 0b01111110]; // one wave each, from the lowest bit on
@@ -2077,14 +2474,15 @@ class Square extends Fading {
     this.wait = this.period() + (wasOn ? 8 : 12);
   }
 
-  /** Some dots pass. Hands back whether something may have changed. */
+  /** Some dots pass. Hands back whether it plays something else now. */
   run(dots) {
     this.wait -= dots;
     if (this.wait > 0) return false;
     this.wait += this.period();
     this.place = (this.place + 1) & 7;
+    const wasUp = this.isUp;
     this.isUp = ((SHAPES[this.r[this.first] >> 6] >> this.place) & 1) !== 0;
-    return true;
+    return this.isUp !== wasUp;
   }
 
   get level() { return this.isUp ? this.volume : 0; }
@@ -2115,10 +2513,10 @@ class Wave {
       this.wait += this.period();
       this.place = (this.place + 1) & 31;
     }
-    const byte = this.r[WAVE + (this.place >> 1)];
+    const byte = this.r[WAVE + (this.place >> 1)], { step } = this;
     this.step = this.place & 1 ? byte & 15 : byte >> 4;
     this.isFresh = true;
-    return true;
+    return this.step !== step;
   }
 
   get level() {
@@ -2154,10 +2552,10 @@ class Noise extends Fading {
     this.wait += this.period();
     const how = this.r[NR43];
     if (how >> 4 >= 14) return false;
-    const next = ~(this.bits ^ (this.bits >> 1)) & 1;
+    const next = ~(this.bits ^ (this.bits >> 1)) & 1, last = this.bits & 1;
     this.bits = (this.bits >> 1) | (next << 14);
     if (how & 0x08) this.bits = (this.bits & ~0x40) | (next << 6);
-    return true;
+    return (this.bits & 1) !== last;
   }
 
   get level() { return this.bits & 1 ? this.volume : 0; }
@@ -2166,9 +2564,9 @@ return { Square, Wave, Noise };
 })();
 
 // src/gameboy/sound.js
-const module23 = (() => {
-const { Mixer } = module21;
-const { Noise, Square, Wave } = module22;
+const module26 = (() => {
+const { Mixer } = module24;
+const { Noise, Square, Wave } = module25;
 
 const NR10 = 0x10, NR13 = 0x13, NR14 = 0x14, NR50 = 0x24, NR51 = 0x25, NR52 = 0x26, WAVE = 0x30;
 const POWER = 0x80, TRIGGER = 0x80, LENGTH_ON = 0x40;
@@ -2364,7 +2762,7 @@ return { Sound };
 })();
 
 // src/gameboy/timer.js
-const module24 = (() => {
+const module27 = (() => {
 const DIV = 0x04, TIMA = 0x05, TMA = 0x06, TAC = 0x07;
 const REQUESTS = 0x0f; // the interrupts that wait, among the registers
 const TIMER_REQUEST = 0x04;
@@ -2425,15 +2823,15 @@ return { Timer };
 })();
 
 // src/gameboy/bus.js
-const module25 = (() => {
-const { BlockCopy } = module15;
-const { Buttons } = module16;
-const { IoRegisters } = module17;
-const { Link } = module18;
-const { Palettes } = module19;
-const { Ppu } = module20;
-const { Sound } = module23;
-const { Timer } = module24;
+const module28 = (() => {
+const { BlockCopy } = module18;
+const { Buttons } = module19;
+const { IoRegisters } = module20;
+const { Link } = module21;
+const { Palettes } = module22;
+const { Ppu } = module23;
+const { Sound } = module26;
+const { Timer } = module27;
 
 const P1 = 0x00, SC = 0x02, DIV = 0x04, TAC = 0x07, REQUESTS = 0x0f, NR10 = 0x10, NR52 = 0x26, WAVE = 0x30, DMA = 0x46; // registers, from ff00 on
 const LCDC = 0x40, WX = 0x4b, KEY1 = 0x4d, VBK = 0x4f, HDMA5 = 0x55, BCPS = 0x68, OCPD = 0x6b, SVBK = 0x70, PCM12 = 0x76, PCM34 = 0x77;
@@ -2641,7 +3039,7 @@ return { Bus };
 })();
 
 // src/gameboy/cpu/registers.js
-const module26 = (() => {
+const module29 = (() => {
 // The flags, as bits of register F.
 const Z = 0x80; // the result was zero
 const N = 0x40; // the last sum was a subtraction
@@ -2669,10 +3067,10 @@ return { Z, N, H, C, Registers };
 })();
 
 // src/gameboy/cpu/alu.js
-const module27 = (() => {
+const module30 = (() => {
 // Arithmetic and logic. Operations on A change A and the flags; the others
 // hand their result back and change only the flags.
-const { Z, N, H, C } = module26;
+const { Z, N, H, C } = module29;
 
 const zero = (value) => (value === 0 ? Z : 0);
 const carryIn = (r) => (r.f & C ? 1 : 0);
@@ -2760,12 +3158,12 @@ return { add, adc, sub, sbc, cp, and, xor, or, inc, dec, daa, rlc, rrc, rl, rr, 
 })();
 
 // src/gameboy/cpu/instructions.js
-const module28 = (() => {
+const module31 = (() => {
 // What each of the 256 instruction bytes does, and each of the 256 that follow
 // the byte CB. Most of them come in families that differ only in their operand,
 // so the tables are filled family by family.
-const alu = module27;
-const { Z, N, H, C } = module26;
+const alu = module30;
+const { Z, N, H, C } = module29;
 
 const INSTRUCTIONS = Array(256).fill(null);
 const CB_INSTRUCTIONS = Array(256).fill(null);
@@ -2904,9 +3302,9 @@ return { INSTRUCTIONS };
 })();
 
 // src/gameboy/cpu/cpu.js
-const module29 = (() => {
-const { Registers } = module26;
-const { INSTRUCTIONS } = module28;
+const module32 = (() => {
+const { Registers } = module29;
+const { INSTRUCTIONS } = module31;
 
 const SWITCH_PAUSE = 0x8000; // machine cycles that a change of the speed takes
 
@@ -3038,7 +3436,7 @@ return { Cpu };
 })();
 
 // src/gameboy/state.js
-const module30 = (() => {
+const module33 = (() => {
 const FADING = ['volume', 'fadeWait', 'fades']; // of three of the channels
 
 /**
@@ -3107,10 +3505,10 @@ return { momentOf, setMoment };
 })();
 
 // src/gameboy/gameboy.js
-const module31 = (() => {
-const { Bus } = module25;
-const { Cpu } = module29;
-const { momentOf, setMoment } = module30;
+const module34 = (() => {
+const { Bus } = module28;
+const { Cpu } = module32;
+const { momentOf, setMoment } = module33;
 
 /**
  * The whole machine with a cartridge in it, at the moment when its own start-up
@@ -3149,8 +3547,1375 @@ class GameBoy {
 return { GameBoy };
 })();
 
+// src/gameboy/programs/firefly.js
+const module35 = (() => {
+const FIREFLY = String.raw`; FIREFLY MEADOW
+; Catch the fireflies with your jar, but only while they glow. You have a minute.
+; The best result stays on the cartridge.
+;
+; It runs on both machines: in four shades, and in colour on the Color.
+
+; --- What the numbers mean ------------------------------------------------------
+
+FLIES    = 6            ; the first one is golden, faster and counts three times
+FLY      = 8            ; bytes for each of them
+MINUTE   = 0x60         ; seconds, written so that the digits can be shown
+STEP     = 12           ; frames for one note
+LENGTH   = 64           ; notes until the music begins again
+
+MAP      = 0x9800       ; the picture while playing, with the bar in its first two rows
+MAP_TEXT = 0x9C00       ; the same picture with words on it
+SCENE    = 2            ; the row where the meadow begins, below the bar
+WIDTH    = 20
+HEIGHT   = 18
+
+SHOW_MAP  = 0b10110111  ; LCDC while playing: the bar is the window
+WITH_TEXT = 0b10011111  ; and with the words, without the bar
+
+RIGHT = 0               ; bits of the buttons
+LEFT  = 1
+UP    = 2
+DOWN  = 3
+START = 7
+
+GLOW  = 2               ; tiles of the sprites
+DARK  = 6
+SPARK = 10
+
+; --- The cartridge begins ---------------------------------------------------------
+
+          org  0x40             ; sixty times a second, when the picture is done
+          push af
+          ld   a, 1
+          ldh  [is_new], a
+          pop  af
+          reti
+
+          org  0x100
+          nop
+          jp   begin
+
+          org  0x134
+          db   "FIREFLY MEADOW", 0
+          db   0x80             ; it knows the Color
+          db   0, 0, 0
+          db   0x03             ; a chip, RAM and a battery
+          db   0                ; 32 KB
+          db   2                ; 8 KB of RAM
+          db   1, 0, 0
+          db   0x73             ; without this sum a real Game Boy would not start
+
+          org  0x150
+begin:    di
+          ld   sp, 0xDFFF
+          sub  0x11             ; the Color says so in A
+          ld   b, a
+          call dark_screen
+          xor  a
+          ld   hl, objects
+          ld   de, 0x200
+          call fill
+          ld   a, b
+          or   a
+          jr   nz, .first
+          ld   a, 1
+          ld   [is_color], a
+          call colours
+.first:   ld   hl, copy_routine ; objects can only be copied from up there
+          ld   de, copy_objects
+          ld   bc, copy_end - copy_routine
+          call copy
+          call load_tiles
+          call load_scene
+          call load_best
+          ld   hl, title_words
+          call say_all
+          call start_sound
+          ld   hl, seed
+          ld   [hl], 77
+          call new_flies
+          ld   a, 0b00011011    ; the night is dark: 0 is black and 3 is light
+          ldh  [BGP], a
+          ld   a, 0b00011000
+          ldh  [OBP0], a
+          ld   a, 0b01101000
+          ldh  [OBP1], a
+          ld   a, SCENE * 8
+          ldh  [SCY], a
+          xor  a
+          ldh  [SCX], a
+          ld   a, 133           ; the bar is 11 dots high
+          ldh  [WY], a
+          ld   a, 7
+          ldh  [WX], a
+          xor  a
+          ldh  [IF], a
+          inc  a
+          ldh  [IE], a
+          ld   a, WITH_TEXT
+          ldh  [LCDC], a
+          ei
+
+; --- The title, the game and its end ----------------------------------------------
+
+title:    call frame
+          call move_flies
+          ld   a, [pressed]
+          bit  START, a
+          jr   z, title
+
+play:     ld   hl, seed         ; the time of the press makes every game different
+          ldh  a, [DIV]
+          xor  [hl]
+          ld   [hl], a
+          xor  a
+          ld   [score], a
+          ld   a, MINUTE
+          ld   [seconds], a
+          ld   a, 60
+          ld   [frames], a
+          ld   a, 72
+          ld   [jar_x], a
+          ld   a, 88
+          ld   [jar_y], a
+          call new_flies
+          call frame
+          call bar
+          ld   a, SHOW_MAP
+          ldh  [LCDC], a
+.loop:    call frame
+          call bar
+          call move_flies
+          call move_jar
+          call catch
+          ld   hl, frames
+          dec  [hl]
+          jr   nz, .loop
+          ld   [hl], 60
+          ld   a, [seconds]
+          sub  1
+          daa
+          ld   [seconds], a
+          jr   nz, .loop
+
+over:     call show_flies       ; the jar goes away
+          ld   hl, over_words
+          call say_all
+          ld   a, [best]
+          ld   b, a
+          ld   a, [score]
+          cp   b
+          jr   z, .not_better
+          jr   c, .not_better
+          ld   [best], a
+          call save_best
+          ld   hl, better_words
+          call say
+.not_better:
+          call sound_end
+          call frame
+          ld   hl, MAP_TEXT + (SCENE + 6) * 32 + 12
+          ld   a, [score]
+          call number
+          ld   hl, MAP_TEXT + (SCENE + 8) * 32 + 12
+          ld   a, [best]
+          call number
+          ld   a, WITH_TEXT
+          ldh  [LCDC], a
+          ld   b, 60            ; so that nobody misses it in the heat of the game
+.rest:    push bc
+          call frame
+          call move_flies
+          pop  bc
+          dec  b
+          jr   nz, .rest
+.wait:    call frame
+          call move_flies
+          ld   a, [pressed]
+          bit  START, a
+          jr   z, .wait
+          jp   play
+
+; --- Once in each frame -------------------------------------------------------------
+
+; Waits for the next frame, and does what has to happen in every one. After it
+; there is a short time in which the picture can be changed.
+frame:    push bc
+          push de
+          push hl
+          call music
+          call read_buttons
+          ld   hl, is_new
+.wait:    halt
+          nop
+          ld   a, [hl]
+          or   a
+          jr   z, .wait
+          ld   [hl], 0
+          call copy_objects
+          ld   hl, count
+          inc  [hl]
+          call twinkle
+          pop  hl
+          pop  de
+          pop  bc
+          ret
+
+; Half of the time the large stars have longer rays.
+twinkle:  ld   a, [count]
+          and  31
+          ret  nz
+          ld   a, [count]
+          and  32
+          jr   z, .long
+          xor  a
+          jr   .draw
+.long:    ld   a, 0b00010000
+.draw:    ld   hl, 0x8000 + '*' * 16 + 2
+          ld   [hl+], a
+          ld   [hl], a
+          ld   hl, 0x8000 + '*' * 16 + 10
+          ld   [hl+], a
+          ld   [hl], a
+          ret
+
+; held: the buttons that are down. pressed: those that were not down before.
+read_buttons:
+          ld   a, 0x20          ; the four ways
+          call .half
+          ld   b, a
+          ld   a, 0x10          ; A, B, SELECT and START
+          call .half
+          swap a
+          or   b
+          ld   b, a
+          ld   hl, held
+          ld   a, [hl]
+          cpl
+          and  b
+          ld   [pressed], a
+          ld   [hl], b
+          ld   a, 0x30
+          ldh  [JOYP], a
+          ret
+.half:    ldh  [JOYP], a
+          ldh  a, [JOYP]
+          ldh  a, [JOYP]        ; the buttons need a moment
+          ldh  a, [JOYP]
+          cpl
+          and  15
+          ret
+
+; --- The jar ---------------------------------------------------------------------------
+
+move_jar: ld   a, [held]
+          ld   b, a
+          ld   a, [count]       ; one dot and two dots in turn
+          and  1
+          inc  a
+          ld   d, a
+          ld   hl, jar_x
+          ld   c, 160 - 16
+          bit  RIGHT, b
+          call nz, more
+          bit  LEFT, b
+          call nz, less
+          ld   hl, jar_y
+          ld   c, 128 - 16
+          bit  DOWN, b
+          call nz, more
+          bit  UP, b
+          call nz, less
+          ; The two halves are the same tiles, once from the left and once from the right.
+          ld   hl, objects + 4
+          ld   a, [jar_y]
+          add  a, 16
+          ld   d, a
+          ld   a, [jar_x]
+          add  a, 8
+          ld   e, a
+          ld   bc, 0x0000
+          call object
+          ld   a, e
+          add  a, 8
+          ld   e, a
+          ld   bc, 0x0020
+          call object
+          ; What was caught glows in the jar.
+          ld   hl, objects
+          ld   a, [score]
+          or   a
+          ret  z
+          ld   a, d
+          add  a, 6
+          ld   d, a
+          ld   a, e
+          sub  4
+          ld   e, a
+          ld   bc, GLOW * 256 + 1
+          jp   object
+
+more:     ld   a, [hl]          ; D dots on, up to C
+          add  a, d
+          cp   c
+          jr   c, .fits
+          ld   a, c
+.fits:    ld   [hl], a
+          ret
+less:     ld   a, [hl]          ; and back
+          sub  d
+          jr   nc, .fits
+          xor  a
+.fits:    ld   [hl], a
+          ret
+
+; Puts an object at HL: D and E are its place, B the tile and C how it is drawn.
+object:   ld   a, d
+          ld   [hl+], a
+          ld   a, e
+          ld   [hl+], a
+          ld   a, b
+          ld   [hl+], a
+          ld   a, c
+          ld   [hl+], a
+          ret
+
+; --- The fireflies -----------------------------------------------------------------------
+
+; Each has FLY bytes: X, Y, the way in X and in Y, frames until it turns, frames
+; until its light changes, and its state: 0 dark, 1 glowing, 2 just caught.
+
+new_flies:
+          ld   hl, flies
+          ld   b, FLIES
+.next:    push hl
+          call place
+          pop  hl
+          ld   de, FLY
+          add  hl, de
+          dec  b
+          jr   nz, .next
+          ret
+
+; Gives the firefly at HL a new place, dark.
+place:    call random
+          and  127
+          add  a, 12
+          ld   [hl+], a         ; X
+          call random
+          and  63
+          add  a, 24
+          ld   [hl+], a         ; Y
+          xor  a
+          ld   [hl+], a
+          ld   [hl+], a
+          inc  a
+          ld   [hl+], a         ; it chooses a way at once
+          call random
+          and  127
+          add  a, 60
+          ld   [hl+], a
+          ld   [hl], 0
+          ret
+
+move_flies:
+          ld   hl, flies
+          ld   b, FLIES
+.next:    push hl
+          call move_fly
+          pop  hl
+          ld   de, FLY
+          add  hl, de
+          dec  b
+          jr   nz, .next
+show_flies:
+          ld   hl, objects      ; without the jar, unless it is drawn again
+          ld   b, 12
+          xor  a
+.hide:    ld   [hl+], a
+          dec  b
+          jr   nz, .hide
+          ld   de, flies
+          ld   b, FLIES
+.show:    push bc
+          push de
+          call show_fly
+          pop  de
+          ld   a, e
+          add  a, FLY
+          ld   e, a
+          pop  bc
+          dec  b
+          jr   nz, .show
+          ret
+
+move_fly: push hl
+          ld   de, 5
+          add  hl, de
+          dec  [hl]             ; the light
+          jr   nz, .turn
+          inc  hl
+          ld   a, [hl-]         ; the state
+          cp   2
+          jr   nz, .change
+          pop  hl               ; the sparks are over, and it comes again somewhere else
+          jp   place
+.change:  xor  1                ; dark to glowing and back
+          ld   c, 110           ; it is dark for longer
+          jr   z, .time
+          ld   c, 32
+.time:    inc  hl
+          ld   [hl-], a
+          call random
+          and  63
+          add  a, c
+          ld   [hl], a
+.turn:    pop  hl
+          push hl
+          ld   de, 4
+          add  hl, de
+          dec  [hl]
+          jr   nz, .fly
+          call random
+          and  31
+          add  a, 16
+          ld   [hl-], a
+          call random_way
+          ld   [hl-], a
+          call random_way
+          ld   [hl], a
+.fly:     pop  hl
+          ld   a, b             ; the golden one moves in every frame, the others in every other one
+          cp   FLIES
+          jr   z, .move
+          ld   a, [count]
+          xor  b
+          and  1
+          ret  nz
+.move:    ld   d, h
+          ld   e, l
+          inc  de
+          inc  de
+          ld   c, 152           ; the largest X
+          call .along
+          inc  de
+          inc  hl
+          ld   c, 116           ; and the largest Y
+.along:   ld   a, [de]
+          add  a, [hl]
+          cp   c
+          jr   nc, .back
+          cp   2
+          jr   c, .back
+          ld   [hl], a
+          ret
+.back:    ld   a, [de]          ; at the edge it turns around
+          cpl
+          inc  a
+          ld   [de], a
+          ret
+
+; -1, 0 or 1
+random_way:
+          call random
+          and  3
+          jr   z, random_way
+          sub  2
+          ret
+
+; Draws the firefly at DE into the objects at HL.
+show_fly: ld   a, [de]
+          add  a, 8
+          ld   c, a
+          inc  de
+          ld   a, [de]
+          add  a, 16
+          ld   [hl+], a
+          ld   a, c
+          ld   [hl+], a
+          ld   a, e
+          add  a, 5
+          ld   e, a
+          ld   a, [de]          ; the state
+          ld   c, SPARK
+          cp   2
+          jr   z, .tile
+          ld   c, DARK
+          or   a
+          jr   z, .tile
+          ld   c, GLOW
+.tile:    ld   a, [count]       ; the wings
+          add  a, b
+          rrca
+          and  2
+          add  a, c
+          ld   [hl+], a
+          ld   a, [de]
+          or   a
+          ld   c, 0x12          ; dark: the other shades, and palette 2
+          jr   z, .way
+          ld   a, b
+          ld   c, 3             ; the first one is golden
+          cp   FLIES
+          jr   z, .way
+          ld   c, 1
+.way:     ld   a, c
+          ld   [hl+], a
+          ret
+
+catch:    ld   hl, flies
+          ld   b, FLIES
+.next:    push hl
+          ld   a, [jar_x]
+          sub  2                ; how far it may stick out
+          ld   c, a
+          ld   a, [hl+]
+          sub  c
+          cp   13
+          jr   nc, .no
+          ld   a, [jar_y]
+          sub  2
+          ld   c, a
+          ld   a, [hl+]
+          sub  c
+          cp   13
+          jr   nc, .no
+          inc  hl
+          inc  hl
+          inc  hl
+          ld   d, h
+          ld   e, l
+          inc  de
+          ld   a, [de]
+          cp   1
+          jr   nz, .no          ; dark ones cannot be seen well enough
+          inc  a
+          ld   [de], a
+          ld   [hl], 20         ; frames of sparks
+          ld   c, 1
+          ld   a, b
+          cp   FLIES
+          jr   nz, .count
+          ld   c, 3
+.count:   ld   a, [score]
+          add  a, c
+          daa
+          jr   nc, .fits
+          ld   a, 0x99
+.fits:    ld   [score], a
+          call sound_catch
+.no:      pop  hl
+          ld   de, FLY
+          add  hl, de
+          dec  b
+          jr   nz, .next
+          ret
+
+; A number that is hard to guess, in A.
+random:   push hl
+          push bc
+          ld   hl, seed
+          ld   a, [hl+]
+          ld   h, [hl]
+          ld   l, a
+          ld   b, h
+          ld   c, l
+          add  hl, hl
+          add  hl, hl
+          add  hl, bc           ; five times
+          ld   a, h
+          add  a, c             ; and 256 times
+          ld   h, a
+          ld   bc, 113
+          add  hl, bc
+          ld   a, l
+          ld   [seed], a
+          ld   a, h
+          ld   [seed + 1], a
+          pop  bc
+          pop  hl
+          ret
+
+; --- Words and numbers -----------------------------------------------------------------------
+
+; Shows all words of a list on the map for words, after wiping the old ones away.
+say_all:  push hl
+          ld   de, scene + 2 * WIDTH
+          ld   hl, MAP_TEXT + (SCENE + 2) * 32
+          ld   b, 8             ; rows
+.wipe:    push bc
+          ld   c, WIDTH
+          call line
+          ld   bc, 32 - WIDTH
+          add  hl, bc
+          pop  bc
+          dec  b
+          jr   nz, .wipe
+          pop  hl
+.next:    ld   a, [hl]
+          or   a
+          ret  z
+          call say
+          jr   .next
+
+; One entry of such a list: how many letters, where, and the letters.
+say:      ld   a, [hl+]
+          ld   c, a
+          ld   a, [hl+]
+          ld   e, a
+          ld   a, [hl+]
+          ld   d, a
+          push hl
+          push de
+          ld   d, h
+          ld   e, l
+          pop  hl
+          call line
+          pop  hl
+          ld   b, 0
+          ld   a, [hl]
+.skip:    inc  hl               ; to the next entry
+          dec  c
+          jr   nz, .skip
+          ret
+
+; Puts C tiles from DE to HL on the map, and then their palettes. HL and DE go on.
+line:     push bc
+          push de
+          push hl
+          call calm
+.tiles:   ld   a, [de]
+          inc  de
+          ld   [hl+], a
+          dec  c
+          jr   nz, .tiles
+          pop  hl
+          pop  de
+          pop  bc
+          push bc
+          ld   a, [is_color]
+          or   a
+          jr   z, .first
+          push hl
+          push bc
+          ld   hl, row          ; they are looked up before, because the time is short
+.look:    ld   a, [de]
+          inc  de
+          push hl
+          call palette_of
+          pop  hl
+          ld   [hl+], a
+          dec  c
+          jr   nz, .look
+          pop  bc
+          pop  hl
+          push de
+          call calm
+          ld   de, row
+          ld   a, 1
+          ldh  [VBK], a
+.palettes:
+          ld   a, [de]
+          inc  de
+          ld   [hl+], a
+          dec  c
+          jr   nz, .palettes
+          xor  a
+          ldh  [VBK], a
+          pop  de
+          pop  bc
+          ret
+.first:   ld   b, 0             ; only the addresses go on
+          add  hl, bc
+          ld   a, e
+          add  a, c
+          ld   e, a
+          jr   nc, .done
+          inc  d
+.done:    pop  bc
+          ret
+
+; The palette for the tile in A.
+palette_of:
+          sub  ' '
+          cp   16
+          jr   c, .scene
+          ld   a, 3             ; letters
+          ret
+.scene:   add  a, low(palettes)
+          ld   l, a
+          ld   a, high(palettes)
+          adc  a, 0
+          ld   h, a
+          ld   a, [hl]
+          ret
+
+; Waits until the picture can be changed.
+calm:     ldh  a, [LCDC]
+          bit  7, a
+          ret  z
+          jp   frame
+
+; The two digits of A at HL.
+number:   ld   b, a
+          swap a
+          and  15
+          add  a, '0'
+          ld   [hl+], a
+          ld   a, b
+          and  15
+          add  a, '0'
+          ld   [hl], a
+          ret
+
+bar:      ld   hl, MAP + 8
+          ld   a, [score]
+          call number
+          ld   hl, MAP + 17
+          ld   a, [seconds]
+          jr   number
+
+; --- The best result, on the cartridge ----------------------------------------------------------
+
+load_best:
+          ld   a, 0x0A          ; opens the RAM
+          ld   [0x0000], a
+          ld   hl, kept
+          ld   a, [hl+]
+          ld   b, a
+          ld   a, [hl]
+          cpl
+          cp   b                ; a new cartridge holds anything, but not this
+          jr   nz, .none
+          ld   a, b
+          ld   [best], a
+.none:    xor  a
+          ld   [0x0000], a
+          ret
+save_best:
+          ld   b, a
+          ld   a, 0x0A
+          ld   [0x0000], a
+          ld   hl, kept
+          ld   a, b
+          ld   [hl+], a
+          cpl
+          ld   [hl], a
+          xor  a
+          ld   [0x0000], a      ; closed, nothing can happen to it
+          ret
+
+; --- Sound -----------------------------------------------------------------------------------------
+
+start_sound:
+          ld   a, 0x80
+          ldh  [NR52], a
+          ld   a, 0x55
+          ldh  [NR50], a
+          ld   a, 0b11011110    ; the melody more to the right, the crickets to the left
+          ldh  [NR51], a
+          xor  a
+          ldh  [NR30], a
+          ld   hl, wave
+          ld   c, 0x30
+.wave:    ld   a, [hl+]
+          ldh  [c], a
+          inc  c
+          bit  6, c
+          jr   z, .wave
+          ld   a, 0x80
+          ldh  [NR30], a
+          ld   a, 1
+          ld   [until_note], a
+          ret
+
+sound_catch:
+          ld   a, 0x16          ; it goes up quickly
+          ldh  [NR10], a
+          ld   a, 0x80
+          ldh  [NR11], a
+          ld   a, 0xA1
+          ldh  [NR12], a
+          ld   a, low(G5)
+          ldh  [NR13], a
+          ld   a, 0x80 + high(G5)
+          ldh  [NR14], a
+          ret
+sound_end:
+          ld   a, 0x3E          ; and down slowly
+          ldh  [NR10], a
+          ld   a, 0x80
+          ldh  [NR11], a
+          ld   a, 0xA5
+          ldh  [NR12], a
+          ld   a, low(D5)
+          ldh  [NR13], a
+          ld   a, 0x80 + high(D5)
+          ldh  [NR14], a
+          ret
+
+music:    ld   a, [count]       ; the crickets: three times shortly, and then a long rest
+          and  0b01110011
+          jr   nz, .notes
+          ld   a, [count]
+          and  0b00001100
+          cp   0b00001100
+          jr   z, .notes
+          ld   a, 0x3E
+          ldh  [NR41], a
+          ld   a, 0x31
+          ldh  [NR42], a
+          ld   a, 0x11
+          ldh  [NR43], a
+          ld   a, 0xC0
+          ldh  [NR44], a
+.notes:   ld   hl, until_note
+          dec  [hl]
+          ret  nz
+          ld   [hl], STEP
+          ld   a, [note]
+          ld   c, a
+          inc  a
+          cp   LENGTH
+          jr   nz, .keep
+          xor  a
+.keep:    ld   [note], a
+          ld   a, c
+          ld   hl, melody
+          call pitch
+          jr   z, .bass
+          ld   a, 0x80
+          ldh  [NR21], a
+          ld   a, 0x74          ; loud, and slowly softer
+          ldh  [NR22], a
+          ld   a, e
+          ldh  [NR23], a
+          ld   a, d
+          or   0x80
+          ldh  [NR24], a
+.bass:    ld   a, c
+          and  3
+          ret  nz
+          ld   a, c
+          rrca
+          rrca
+          ld   hl, bass
+          call pitch
+          ret  z
+          xor  a
+          ldh  [NR31], a
+          ld   a, 0x40
+          ldh  [NR32], a
+          ld   a, e
+          ldh  [NR33], a
+          ld   a, d
+          or   0x80
+          ldh  [NR34], a
+          ret
+
+; Entry A of the notes at HL, in DE. Z if there is none.
+pitch:    add  a, a
+          ld   e, a
+          ld   d, 0
+          add  hl, de
+          ld   a, [hl+]
+          ld   e, a
+          ld   d, [hl]
+          or   d
+          ret
+
+D4 = 1602               ; notes, as the sound channels want them
+E4 = 1650
+G4 = 1714
+A4 = 1750
+B4 = 1783
+D5 = 1825
+E5 = 1849
+G5 = 1881
+A5 = 1899
+
+melody:   dw   B4, 0, D5, 0, E5, 0, D5, 0,  B4, 0, A4, 0, G4, 0, 0, 0
+          dw   A4, 0, B4, 0, D5, 0, B4, 0,  A4, 0, 0, 0, E4, 0, D4, 0
+          dw   B4, 0, D5, 0, E5, 0, G5, 0,  A5, 0, G5, 0, E5, 0, 0, 0
+          dw   D5, 0, E5, 0, D5, B4, A4, 0, G4, 0, 0, 0, 0, 0, 0, 0
+
+LOW_G = 1379            ; the bass plays them an octave lower
+LOW_B = 1517
+LOW_C = 1547
+LOW_D = 1602
+LOW_E = 1650
+
+bass:     dw   LOW_G, LOW_D, LOW_C, LOW_G
+          dw   LOW_D, LOW_B, LOW_D, LOW_D
+          dw   LOW_G, LOW_E, LOW_C, LOW_E
+          dw   LOW_D, LOW_D, LOW_G, LOW_D
+
+wave:     db   0x02, 0x46, 0x8A, 0xBC, 0xDE, 0xEF, 0xFF, 0xFE
+          db   0xED, 0xCB, 0xA8, 0x64, 0x32, 0x11, 0x00, 0x01
+
+; --- Before the first picture ------------------------------------------------------------------------
+
+; Switches the picture off. That is only allowed when it is done.
+dark_screen:
+          ldh  a, [LCDC]
+          bit  7, a
+          ret  z
+.wait:    ldh  a, [LY]
+          cp   144
+          jr   nz, .wait
+          xor  a
+          ldh  [LCDC], a
+          ret
+
+; DE times A from HL on.
+fill:     ld   c, a
+.next:    ld   a, c
+          ld   [hl+], a
+          dec  de
+          ld   a, d
+          or   e
+          jr   nz, .next
+          ret
+
+; BC bytes from HL to DE.
+copy:     ld   a, [hl+]
+          ld   [de], a
+          inc  de
+          dec  bc
+          ld   a, b
+          or   c
+          jr   nz, copy
+          ret
+
+copy_routine:                   ; runs as copy_objects
+          ld   a, high(objects)
+          ldh  [DMA], a
+          ld   a, 40
+          dec  a
+          jr   nz, here - 1
+          ret
+copy_end:
+
+load_tiles:
+          ld   hl, 0x8000
+          ld   de, 0x600
+          xor  a
+          call fill
+          ld   hl, sprites
+          ld   de, 0x8000
+          ld   bc, sprites_end - sprites
+          call copy
+          ld   hl, scenery
+          ld   de, 0x8000 + ' ' * 16
+          ld   bc, scenery_end - scenery
+          call copy
+          ld   hl, digits
+          ld   de, 0x8000 + '0' * 16
+          ld   b, 10 * 8
+          call letters
+          ld   hl, alphabet
+          ld   de, 0x8000 + 'A' * 16
+          ld   b, 26 * 8
+letters:  ld   a, [hl+]         ; B rows with one bit for each dot, so every dot is 0 or 3
+          ld   [de], a
+          inc  de
+          ld   [de], a
+          inc  de
+          dec  b
+          jr   nz, letters
+          ret
+
+; The meadow on both maps, and the bar.
+load_scene:
+          ld   hl, MAP + SCENE * 32
+          call .meadow
+          ld   hl, MAP_TEXT + SCENE * 32
+          call .meadow
+          ld   hl, MAP
+          ld   de, 64
+          ld   a, ' '
+          call fill
+          ld   hl, bar_words
+          call say
+          ld   a, [is_color]
+          or   a
+          ret  z
+          ld   a, 1
+          ldh  [VBK], a
+          ld   hl, MAP
+          ld   de, 64
+          ld   a, 4
+          call fill
+          xor  a
+          ldh  [VBK], a
+          ret
+.meadow:  ld   de, scene
+          ld   b, HEIGHT
+.next:    push bc
+          ld   c, WIDTH
+          call line
+          ld   bc, 32 - WIDTH
+          add  hl, bc
+          pop  bc
+          dec  b
+          jr   nz, .next
+          ret
+
+colours:  ld   hl, map_colours
+          ld   c, low(BCPS)
+          ld   b, 5 * 8
+          call .load
+          ld   c, low(OCPS)
+          ld   b, 4 * 8
+.load:    ld   a, 0x80          ; from the first one on
+          ldh  [c], a
+          inc  c
+.next:    ld   a, [hl+]
+          ldh  [c], a
+          dec  b
+          jr   nz, .next
+          ret
+
+; --- Colours, words and pictures -----------------------------------------------------------------------
+
+RED = 1                 ; each from 0 to 31
+GREEN = 32
+BLUE = 1024
+NIGHT = 2*RED + 3*GREEN + 9*BLUE
+
+map_colours:
+          dw   NIGHT, 5*RED + 7*GREEN + 15*BLUE, 14*RED + 17*GREEN + 25*BLUE, 31*RED + 30*GREEN + 22*BLUE   ; sky
+          dw   NIGHT, 3*RED + 8*GREEN + 12*BLUE, 5*RED + 12*GREEN + 14*BLUE, 9*RED + 17*GREEN + 17*BLUE     ; hills
+          dw   3*RED + 8*GREEN + 12*BLUE, 3*RED + 13*GREEN + 7*BLUE, 8*RED + 20*GREEN + 8*BLUE, 28*RED + 18*GREEN + 24*BLUE ; grass
+          dw   NIGHT, 0, 0, 31*RED + 28*GREEN + 17*BLUE                                                     ; words
+          dw   0, 0, 0, 24*RED + 28*GREEN + 31*BLUE                                                         ; the bar
+; and for the objects, where the first one is never seen
+          dw   0, 9*RED + 14*GREEN + 20*BLUE, 18*RED + 24*GREEN + 28*BLUE, 31*RED + 31*GREEN + 31*BLUE      ; the jar
+          dw   0, 9*RED + 15*GREEN + 4*BLUE, 21*RED + 28*GREEN + 6*BLUE, 31*RED + 31*GREEN + 20*BLUE        ; glowing
+          dw   0, 8*RED + 9*GREEN + 13*BLUE, 10*RED + 11*GREEN + 15*BLUE, 13*RED + 15*GREEN + 19*BLUE       ; dark
+          dw   0, 18*RED + 9*GREEN + 1*BLUE, 31*RED + 20*GREEN + 2*BLUE, 31*RED + 30*GREEN + 14*BLUE        ; golden
+
+title_words:
+          db   14
+          dw   MAP_TEXT + (SCENE + 4) * 32 + 3
+          db   "FIREFLY MEADOW"
+          db   11
+          dw   MAP_TEXT + (SCENE + 8) * 32 + 4
+          db   "PRESS START"
+          db   0
+over_words:
+          db   10
+          dw   MAP_TEXT + (SCENE + 4) * 32 + 5
+          db   "TIME IS UP"
+          db   9
+          dw   MAP_TEXT + (SCENE + 6) * 32 + 5
+          db   "CAUGHT 00"
+          db   7
+          dw   MAP_TEXT + (SCENE + 8) * 32 + 7
+          db   "BEST 00"
+          db   0
+better_words:
+          db   3
+          dw   MAP_TEXT + (SCENE + 8) * 32 + 3
+          db   "NEW"
+bar_words:
+          db   18
+          dw   MAP + 1
+          db   "CAUGHT 00  TIME 60"
+
+; The meadow. Every character here is a tile of the same number.
+scene:    db   "    .          .    "
+          db   " *       .         ."
+          db   "      .        !$   "
+          db   "  .        *   ()   "
+          db   "         .          "
+          db   "   *             .  "
+          db   ".       .    .      "
+          db   "     .          *   "
+          db   "  .        .        "
+          db   "       /-%          "
+          db   "  /-% /###%    /--% "
+          db   "%/###%#####%  /####%"
+          db   "############%/######"
+          db   ",,,,,,,,,,,,,,,,,,,,"
+          db   "+++&++++++++++++&+++"
+          db   "++++++++&+++++++++++"
+          db   "++++++++++++++++++++"
+          db   "++++++++++++++++++++"
+
+; The palettes of these tiles, from the space on.
+palettes: db   0, 0, 0, 1, 0, 1, 2, 0, 0, 0, 0, 2, 2, 1, 0, 1
+
+scenery:  pic  ........         ; the sky
+          pic  ........
+          pic  ........
+          pic  ........
+          pic  ........
+          pic  ........
+          pic  ........
+          pic  ........
+          pic  ........         ; ! the moon
+          pic  ........
+          pic  .....333
+          pic  ...33333
+          pic  ..333333
+          pic  ..333323
+          pic  .3333333
+          pic  .3333333
+          ds   16               ; " cannot be written in a text
+          pic  11111111         ; # a hill
+          pic  11111111
+          pic  11111111
+          pic  11111111
+          pic  11111111
+          pic  11111111
+          pic  11111111
+          pic  11111111
+          pic  ........         ; $ the moon
+          pic  ........
+          pic  222.....
+          pic  3222....
+          pic  332222..
+          pic  333222..
+          pic  3332222.
+          pic  3322222.
+          pic  2.......         ; % a hill, going down
+          pic  12......
+          pic  112.....
+          pic  1112....
+          pic  11112...
+          pic  111112..
+          pic  1111112.
+          pic  11111112
+          pic  11111111         ; & a flower in the grass
+          pic  11131111
+          pic  11333111
+          pic  11131111
+          pic  11121111
+          pic  21121112
+          pic  12121121
+          pic  11111111
+          ds   16               ; ' is not used
+          pic  .3323333         ; ( the moon
+          pic  .3333332
+          pic  ..333333
+          pic  ..333333
+          pic  ...33333
+          pic  .....333
+          pic  ........
+          pic  ........
+          pic  3332222.         ; ) the moon
+          pic  3332222.
+          pic  333222..
+          pic  332222..
+          pic  3222....
+          pic  222.....
+          pic  ........
+          pic  ........
+          pic  ........         ; * a star
+          pic  ...3....
+          pic  ...3....
+          pic  .33333..
+          pic  ...3....
+          pic  ...3....
+          pic  ........
+          pic  ........
+          pic  11111111         ; + grass
+          pic  11112111
+          pic  12112112
+          pic  12111112
+          pic  11111111
+          pic  11211111
+          pic  11211211
+          pic  11111211
+          pic  ......1.         ; , the edge of the grass
+          pic  .1....1.
+          pic  .1.1.11.
+          pic  .111.111
+          pic  11111111
+          pic  12111111
+          pic  12112111
+          pic  11112111
+          pic  ........         ; - the top of a hill
+          pic  ........
+          pic  22222222
+          pic  11111111
+          pic  11111111
+          pic  11111111
+          pic  11111111
+          pic  11111111
+          pic  ........         ; . a small star
+          pic  ........
+          pic  ........
+          pic  ....2...
+          pic  ........
+          pic  ........
+          pic  ........
+          pic  ........
+          pic  .......2         ; / a hill, going up
+          pic  ......21
+          pic  .....211
+          pic  ....2111
+          pic  ...21111
+          pic  ..211111
+          pic  .2111111
+          pic  21111111
+scenery_end:
+
+sprites:  pic  ...22222         ; the left half of the jar, two tiles high
+          pic  ...21111
+          pic  ...22222
+          pic  ....2...
+          pic  ...2....
+          pic  ..2.....
+          pic  .2..3...
+          pic  .2.3....
+          pic  .2.3....
+          pic  .2......
+          pic  .2......
+          pic  .2......
+          pic  .2......
+          pic  .2......
+          pic  .2111111
+          pic  ..222222
+          pic  .2....2.         ; glowing, wings up
+          pic  ..2..2..
+          pic  ...22...
+          pic  ..1331..
+          pic  .133331.
+          pic  .133331.
+          pic  ..1331..
+          pic  ........
+          ds   16
+          pic  ........         ; glowing, wings down
+          pic  ........
+          pic  .222222.
+          pic  2.1331.2
+          pic  .133331.
+          pic  .133331.
+          pic  ..1331..
+          pic  ........
+          ds   16
+          pic  ........         ; dark, wings up
+          pic  ..3..3..
+          pic  ..3113..
+          pic  ...22...
+          pic  ...22...
+          pic  ...11...
+          pic  ........
+          pic  ........
+          ds   16
+          pic  ........         ; dark, wings down
+          pic  ........
+          pic  ...11...
+          pic  .332233.
+          pic  ...22...
+          pic  ...11...
+          pic  ........
+          pic  ........
+          ds   16
+          pic  ........         ; sparks
+          pic  .3....3.
+          pic  ..2..2..
+          pic  ........
+          pic  ........
+          pic  ..2..2..
+          pic  .3....3.
+          pic  ........
+          ds   16
+          pic  3..2...3         ; and more of them
+          pic  ........
+          pic  ........
+          pic  2......2
+          pic  ........
+          pic  ........
+          pic  ........
+          pic  3...2..3
+          ds   16
+sprites_end:
+
+digits:
+          db   0, 0x38, 0x44, 0x4C, 0x54, 0x64, 0x44, 0x38 ; 0
+          db   0, 0x10, 0x30, 0x10, 0x10, 0x10, 0x10, 0x38 ; 1
+          db   0, 0x38, 0x44, 0x04, 0x18, 0x20, 0x40, 0x7C ; 2
+          db   0, 0x78, 0x04, 0x04, 0x38, 0x04, 0x04, 0x78 ; 3
+          db   0, 0x08, 0x18, 0x28, 0x48, 0x7C, 0x08, 0x08 ; 4
+          db   0, 0x7C, 0x40, 0x78, 0x04, 0x04, 0x44, 0x38 ; 5
+          db   0, 0x38, 0x40, 0x40, 0x78, 0x44, 0x44, 0x38 ; 6
+          db   0, 0x7C, 0x04, 0x08, 0x10, 0x20, 0x20, 0x20 ; 7
+          db   0, 0x38, 0x44, 0x44, 0x38, 0x44, 0x44, 0x38 ; 8
+          db   0, 0x38, 0x44, 0x44, 0x3C, 0x04, 0x04, 0x38 ; 9
+alphabet:
+          db   0, 0x38, 0x44, 0x44, 0x7C, 0x44, 0x44, 0x44 ; A
+          db   0, 0x78, 0x44, 0x44, 0x78, 0x44, 0x44, 0x78 ; B
+          db   0, 0x3C, 0x40, 0x40, 0x40, 0x40, 0x40, 0x3C ; C
+          db   0, 0x78, 0x44, 0x44, 0x44, 0x44, 0x44, 0x78 ; D
+          db   0, 0x7C, 0x40, 0x40, 0x78, 0x40, 0x40, 0x7C ; E
+          db   0, 0x7C, 0x40, 0x40, 0x78, 0x40, 0x40, 0x40 ; F
+          db   0, 0x3C, 0x40, 0x40, 0x4C, 0x44, 0x44, 0x3C ; G
+          db   0, 0x44, 0x44, 0x44, 0x7C, 0x44, 0x44, 0x44 ; H
+          db   0, 0x38, 0x10, 0x10, 0x10, 0x10, 0x10, 0x38 ; I
+          db   0, 0x1C, 0x08, 0x08, 0x08, 0x08, 0x48, 0x30 ; J
+          db   0, 0x44, 0x48, 0x50, 0x60, 0x50, 0x48, 0x44 ; K
+          db   0, 0x40, 0x40, 0x40, 0x40, 0x40, 0x40, 0x7C ; L
+          db   0, 0x44, 0x6C, 0x54, 0x54, 0x44, 0x44, 0x44 ; M
+          db   0, 0x44, 0x64, 0x54, 0x54, 0x4C, 0x44, 0x44 ; N
+          db   0, 0x38, 0x44, 0x44, 0x44, 0x44, 0x44, 0x38 ; O
+          db   0, 0x78, 0x44, 0x44, 0x78, 0x40, 0x40, 0x40 ; P
+          db   0, 0x38, 0x44, 0x44, 0x44, 0x54, 0x48, 0x34 ; Q
+          db   0, 0x78, 0x44, 0x44, 0x78, 0x50, 0x48, 0x44 ; R
+          db   0, 0x3C, 0x40, 0x40, 0x38, 0x04, 0x04, 0x78 ; S
+          db   0, 0x7C, 0x10, 0x10, 0x10, 0x10, 0x10, 0x10 ; T
+          db   0, 0x44, 0x44, 0x44, 0x44, 0x44, 0x44, 0x38 ; U
+          db   0, 0x44, 0x44, 0x44, 0x44, 0x44, 0x28, 0x10 ; V
+          db   0, 0x44, 0x44, 0x44, 0x54, 0x54, 0x6C, 0x44 ; W
+          db   0, 0x44, 0x44, 0x28, 0x10, 0x28, 0x44, 0x44 ; X
+          db   0, 0x44, 0x44, 0x28, 0x10, 0x10, 0x10, 0x10 ; Y
+          db   0, 0x7C, 0x04, 0x08, 0x10, 0x20, 0x40, 0x7C ; Z
+
+; --- What the game remembers -------------------------------------------------------------------------------
+
+          org  0xA000           ; on the cartridge
+kept:     ds   2                ; the best result, and the same with all bits turned over
+
+          org  0xC000
+objects:  ds   160              ; a copy, because the picture reads the real ones all the time
+flies:    ds   FLIES * FLY
+jar_x:    ds   1
+jar_y:    ds   1
+score:    ds   1                ; these four are written so that their digits can be shown
+seconds:  ds   1
+best:     ds   1
+frames:   ds   1                ; until the next second
+count:    ds   1                ; goes up by one in every frame
+held:     ds   1
+pressed:  ds   1
+seed:     ds   2
+is_color: ds   1
+note:     ds   1                ; the next one
+until_note: ds 1                ; frames
+row:      ds   WIDTH            ; the palettes of a row of tiles
+
+          org  0xFF80
+copy_objects: ds 10
+is_new:   ds   1                ; set when a new frame begins
+`;
+return { FIREFLY };
+})();
+
+// src/gameboy/programs/index.js
+const module36 = (() => {
+const { FIREFLY } = module35;
+
+/** The cartridges that come with the page. They were written for it. */
+const CARTRIDGES = [
+  { id: 'firefly', name: 'Firefly Meadow', about: 'For the Game Boy: a jar, a summer night, and one minute to catch what glows.', source: FIREFLY },
+];
+return { CARTRIDGES };
+})();
+
 // src/app/buttons.js
-const module32 = (() => {
+const module37 = (() => {
 /** The buttons of the Game Boy, where they are on a keyboard, and what the key is called. */
 const BUTTONS = [
   ['up', 'ArrowUp', '↑'], ['left', 'ArrowLeft', '←'], ['right', 'ArrowRight', '→'], ['down', 'ArrowDown', '↓'],
@@ -3173,7 +4938,7 @@ return { BUTTONS, buttonFor, pressed };
 })();
 
 // src/gameboy/run.js
-const module33 = (() => {
+const module38 = (() => {
 const FRAME = 154 * 456; // dots from one picture to the next
 const LINE = 456;
 
@@ -3227,7 +4992,7 @@ return { Run };
 })();
 
 // src/shared/history.js
-const module34 = (() => {
+const module39 = (() => {
 /**
  * Lets a machine go back in time.
  *
@@ -3343,8 +5108,8 @@ return { History };
 })();
 
 // src/app/stepper.js
-const module35 = (() => {
-const { History } = module34;
+const module40 = (() => {
+const { History } = module39;
 
 /**
  * What the players of all machines have in common: a program can be stopped,
@@ -3398,9 +5163,9 @@ return { Stepper };
 })();
 
 // src/app/gameplayer.js
-const module36 = (() => {
-const { Run } = module33;
-const { Stepper } = module35;
+const module41 = (() => {
+const { Run } = module38;
+const { Stepper } = module40;
 
 const DOTS = 4194304 / 1000; // of the picture, in a millisecond
 const MOST = 100; // milliseconds to catch up at once
@@ -3531,97 +5296,9 @@ class GamePlayer extends Stepper {
 return { GamePlayer };
 })();
 
-// src/gameboy/language.js
-const module37 = (() => {
-// The language of the Game Boy's processor: how each of its instructions is written.
-
-const R = ['B', 'C', 'D', 'E', 'H', 'L', '[HL]', 'A'];
-const PAIRS = ['BC', 'DE', 'HL', 'SP'], CONDITIONS = ['NZ', 'Z', 'NC', 'C'];
-
-/**
- * What the operands stand for that are not words of the language:
- * n8, n16   a number in the next one or two bytes
- * near      a place, as the distance from the next instruction
- * [n16]     what is at a place
- * [port]    what is at a place from FF00 on, with one byte
- * step      a number that is added, from -128 to 127
- * SP+step   the same, added to SP
- * a number  only this one
- */
-const LENGTHS = { n8: 1, n16: 2, near: 1, '[n16]': 2, '[port]': 1, step: 1, 'SP+step': 1 };
-
-/** The instructions by their first byte, each as its name and its operands. Eleven bytes stand for none. */
-const PLAIN = new Array(256).fill(null);
-/** And by the byte after CB. */
-const EXTENDED = Array.from({ length: 256 }, (_, code) => {
-  const target = R[code & 7], bit = code >> 3 & 7;
-  return code < 0x40 ? [['RLC', 'RRC', 'RL', 'RR', 'SLA', 'SRA', 'SWAP', 'SRL'][bit], target] : [[, 'BIT', 'RES', 'SET'][code >> 6], bit, target];
-});
-
-const put = (code, ...form) => { PLAIN[code] = form; };
-for (const [code, name] of Object.entries({
-  0x00: 'NOP', 0x07: 'RLCA', 0x0f: 'RRCA', 0x10: 'STOP', 0x17: 'RLA', 0x1f: 'RRA', 0x27: 'DAA', 0x2f: 'CPL', 0x37: 'SCF', 0x3f: 'CCF',
-  0xc9: 'RET', 0xd9: 'RETI', 0xf3: 'DI', 0xfb: 'EI',
-})) put(code, name);
-put(0x08, 'LD', '[n16]', 'SP');
-put(0x18, 'JR', 'near');
-PAIRS.forEach((pair, at) => {
-  const row = at << 4, place = ['[BC]', '[DE]', '[HL+]', '[HL-]'][at], kept = ['BC', 'DE', 'HL', 'AF'][at];
-  put(row | 0x01, 'LD', pair, 'n16');
-  put(row | 0x02, 'LD', place, 'A');
-  put(row | 0x03, 'INC', pair);
-  put(row | 0x09, 'ADD', 'HL', pair);
-  put(row | 0x0a, 'LD', 'A', place);
-  put(row | 0x0b, 'DEC', pair);
-  put(row | 0xc1, 'POP', kept);
-  put(row | 0xc5, 'PUSH', kept);
-});
-CONDITIONS.forEach((condition, at) => {
-  const row = at << 3;
-  put(row | 0x20, 'JR', condition, 'near');
-  put(row | 0xc0, 'RET', condition);
-  put(row | 0xc2, 'JP', condition, 'n16');
-  put(row | 0xc4, 'CALL', condition, 'n16');
-});
-R.forEach((target, at) => {
-  const row = at << 3;
-  put(row | 0x04, 'INC', target);
-  put(row | 0x05, 'DEC', target);
-  put(row | 0x06, 'LD', target, 'n8');
-  R.forEach((from, other) => { put(0x40 | row | other, 'LD', target, from); });
-  const form = [['ADD', 'A'], ['ADC', 'A'], ['SUB'], ['SBC', 'A'], ['AND'], ['XOR'], ['OR'], ['CP']][at];
-  R.forEach((from, other) => { put(0x80 | row | other, ...form, from); });
-  put(row | 0xc6, ...form, 'n8');
-  put(row | 0xc7, 'RST', row);
-});
-put(0x76, 'HALT');
-put(0xc3, 'JP', 'n16');
-put(0xcd, 'CALL', 'n16');
-put(0xe0, 'LDH', '[port]', 'A');
-put(0xe2, 'LDH', '[C]', 'A');
-put(0xe8, 'ADD', 'SP', 'step');
-put(0xe9, 'JP', 'HL');
-put(0xea, 'LD', '[n16]', 'A');
-put(0xf0, 'LDH', 'A', '[port]');
-put(0xf2, 'LDH', 'A', '[C]');
-put(0xf8, 'LD', 'HL', 'SP+step');
-put(0xf9, 'LD', 'SP', 'HL');
-put(0xfa, 'LD', 'A', '[n16]');
-
-/** The registers of the machine around the processor, by the names that everybody uses. */
-const PORTS = new Map(Object.entries({
-  JOYP: 0x00, SB: 0x01, SC: 0x02, DIV: 0x04, TIMA: 0x05, TMA: 0x06, TAC: 0x07, IF: 0x0f,
-  NR10: 0x10, NR11: 0x11, NR12: 0x12, NR13: 0x13, NR14: 0x14, NR21: 0x16, NR22: 0x17, NR23: 0x18, NR24: 0x19,
-  NR30: 0x1a, NR31: 0x1b, NR32: 0x1c, NR33: 0x1d, NR34: 0x1e, NR41: 0x20, NR42: 0x21, NR43: 0x22, NR44: 0x23, NR50: 0x24, NR51: 0x25, NR52: 0x26,
-  LCDC: 0x40, STAT: 0x41, SCY: 0x42, SCX: 0x43, LY: 0x44, LYC: 0x45, DMA: 0x46, BGP: 0x47, OBP0: 0x48, OBP1: 0x49, WY: 0x4a, WX: 0x4b,
-  KEY1: 0x4d, VBK: 0x4f, HDMA1: 0x51, HDMA2: 0x52, HDMA3: 0x53, HDMA4: 0x54, HDMA5: 0x55, BCPS: 0x68, BCPD: 0x69, OCPS: 0x6a, OCPD: 0x6b, SVBK: 0x70, IE: 0xff,
-}).map(([name, at]) => [name, 0xff00 | at]));
-return { LENGTHS, PLAIN, EXTENDED, PORTS };
-})();
-
 // src/gameboy/disassembler.js
-const module38 = (() => {
-const { EXTENDED, LENGTHS, PLAIN, PORTS } = module37;
+const module42 = (() => {
+const { EXTENDED, LENGTHS, PLAIN, PORTS } = module16;
 
 const hex = (value, digits) => `0x${value.toString(16).toUpperCase().padStart(digits, '0')}`;
 const portNames = new Map([...PORTS].map(([name, at]) => [at, name]));
@@ -3657,8 +5334,8 @@ return { describe };
 })();
 
 // src/gameboy/listing.js
-const module39 = (() => {
-const { describe } = module38;
+const module43 = (() => {
+const { describe } = module42;
 
 const hex = (value, digits) => value.toString(16).toUpperCase().padStart(digits, '0');
 const FAR = 12; // bytes before the wanted lines from which reading begins
@@ -3693,7 +5370,7 @@ return { listing };
 })();
 
 // src/app/lcd.js
-const module40 = (() => {
+const module44 = (() => {
 // The colours of the Game Boy and its picture on the page.
 
 const WIDTH = 160;
@@ -3767,7 +5444,7 @@ return { WIDTH, HEIGHT, SHADES, TONES, coloursFor, lightTable, paint, drawGame, 
 })();
 
 // src/chip8/font.js
-const module41 = (() => {
+const module45 = (() => {
 /** The digits 0 to F, five rows each, at address 0. */
 const SMALL = Uint8Array.from([
   0xf0, 0x90, 0x90, 0x90, 0xf0, 0x20, 0x60, 0x20, 0x20, 0x70, 0xf0, 0x10, 0xf0, 0x80, 0xf0, 0xf0, 0x10, 0xf0, 0x10, 0xf0,
@@ -3790,7 +5467,7 @@ return { SMALL, LARGE, SMALL_AT, LARGE_AT };
 })();
 
 // src/chip8/machines.js
-const module42 = (() => {
+const module46 = (() => {
 /**
  * The machines that CHIP-8 programs were written for. They share most of their
  * instructions but disagree about details, and many programs depend on one side
@@ -3841,9 +5518,9 @@ return { LEVELS, MACHINES, QUIRKS, WAITS };
 })();
 
 // src/chip8/chip8.js
-const module43 = (() => {
-const { LARGE, LARGE_AT, SMALL, SMALL_AT } = module41;
-const { LEVELS, MACHINES } = module42;
+const module47 = (() => {
+const { LARGE, LARGE_AT, SMALL, SMALL_AT } = module45;
+const { LEVELS, MACHINES } = module46;
 
 const START = 0x200; // where programs are loaded and begin
 const WIDTH = 128;
@@ -4190,8 +5867,8 @@ return { START, WIDTH, HEIGHT, hex, Chip8 };
 })();
 
 // src/app/picture.js
-const module44 = (() => {
-const { HEIGHT, WIDTH } = module43;
+const module48 = (() => {
+const { HEIGHT, WIDTH } = module47;
 
 /** Sets of four colours: nothing, the first plane, the second, and both. */
 const COLOURS = {
@@ -4258,13 +5935,13 @@ return { COLOURS, parts, fade, fitScreen, drawDots, Screen };
 })();
 
 // src/app/inside-gameboy.js
-const module45 = (() => {
+const module49 = (() => {
 // What the debugger shows of a Game Boy, and its tiles and palettes.
-const { PORTS } = module37;
-const { listing } = module39;
-const { coloursFor, lightTable, paint } = module40;
+const { PORTS } = module16;
+const { listing } = module43;
+const { coloursFor, lightTable, paint } = module44;
 const { $, press, tell } = module12;
-const { parts } = module44;
+const { parts } = module48;
 
 const hex = (value, digits) => value.toString(16).toUpperCase().padStart(digits, '0');
 const LIGHTS = Uint32Array.from(['#2a3850', '#5f7ba6', '#a9c4e6', '#ffffff'].map(parts), ([red, green, blue]) => 0xff000000 | blue << 16 | green << 8 | red);
@@ -4365,7 +6042,7 @@ return { insideGameBoy };
 })();
 
 // src/app/keeper.js
-const module46 = (() => {
+const module50 = (() => {
 // Watches whether the game has written to its cartridge, and has that kept.
 
 const QUIET = 1000; // milliseconds without writing, so that a save is not kept half written
@@ -4396,31 +6073,37 @@ return { createKeeper };
 })();
 
 // src/app/games.js
-const module47 = (() => {
+const module51 = (() => {
 // The Game Boy on the page: its games, what their cartridges keep, and its colours.
+const { assemble } = module17;
 const { loadBattery, saveBattery } = module10;
 const { loadCartridge } = module9;
-const { GameBoy } = module31;
+const { GameBoy } = module34;
+const { CARTRIDGES } = module36;
+const { crc32 } = module1;
 const { MomentError, pack, unpack } = module11;
-const { buttonFor, BUTTONS, pressed } = module32;
+const { buttonFor, BUTTONS, pressed } = module37;
 const { download, FileError, fileName } = module14;
-const { GamePlayer } = module36;
-const { insideGameBoy } = module45;
-const { createKeeper } = module46;
-const { cleanGameSettings, coloursFor, drawGame, HEIGHT, MODELS, SHADES, TONES, WIDTH } = module40;
+const { GamePlayer } = module41;
+const { insideGameBoy } = module49;
+const { createKeeper } = module50;
+const { cleanGameSettings, coloursFor, drawGame, HEIGHT, MODELS, SHADES, TONES, WIDTH } = module44;
 const { $, make, tell } = module12;
 
 const MACHINES = { first: 'Game Boy', color: 'Game Boy Color' }; // in saved moments, too
 const SHAPE = [WIDTH, HEIGHT];
+const DOTS = 154 * 456, STILL = 8 * DOTS; // one frame, and the time until the picture on the card of a cartridge
 
 const seconds = () => Date.now() / 1000;
 const size = (bytes) => (bytes < 1024 * 1024 ? `${bytes / 1024} KB` : `${bytes / 1024 / 1024} MB`);
 const madeFor = ({ color, colorOnly }) => (colorOnly ? 'Made only for the Game Boy Color' : color ? 'Made for the Game Boy Color and the first one' : 'Made for the first Game Boy');
+const numberOf = (id) => id.toString(16).padStart(8, '0');
 const same = (a, b) => a.length === b.length && a.every((value, at) => value === b[at]);
 
 /**
  * One of the two sides of the page, see `desk` in main.js. A session here is
- * { kind, program, settings, player, cartridge, keeper }.
+ * { kind, program, settings, player, cartridge, keeper }, and the names of the
+ * places in the game if the page knows them.
  */
 function createGames(desk) {
   const { note, sound, store } = desk;
@@ -4440,7 +6123,7 @@ function createGames(desk) {
       const bytes = saveBattery(cartridge, seconds());
       if (bytes) store.put(`battery/${program.crc}`, { bytes, when: Date.now() });
     });
-    return { kind, program, settings, player, cartridge, keeper };
+    return { kind, program, settings, player, cartridge, keeper, names: program.names };
   }
   /** The same game from its start, with what its cartridge has now or with something else. */
   function again({ program, settings, cartridge, player }, battery = saveBattery(cartridge, seconds())) {
@@ -4449,19 +6132,40 @@ function createGames(desk) {
     return next;
   }
 
-  async function open(rom, name) {
+  /** `own` is what the page knows of its own cartridges, which it never has to remember. */
+  async function open(rom, name, own = null) {
     const { id, header, warnings } = loadCartridge(rom); // refuses what is no game
-    const crc = id.toString(16).padStart(8, '0'), about = `${madeFor(header)}, ${size(rom.length)}.`;
+    const crc = numberOf(id), about = own?.about ?? `${madeFor(header)}, ${size(rom.length)}.`;
     const isLate = desk.claim();
     const [chosen, battery] = await Promise.all([store.get(`settings/${crc}`), store.get(`battery/${crc}`)]);
     if (isLate()) return;
     const { session } = desk, runs = session?.kind === kind && session.program.crc === crc;
-    const program = { crc, name, rom, header, warnings, about };
+    const program = { crc, name, rom, header, warnings, about, names: own?.names };
     const next = start(program, cleanGameSettings(chosen, header), runs ? saveBattery(session.cartridge, seconds()) : battery?.bytes);
-    store.put(`rom/${crc}`, rom);
-    desk.remember({ kind: kind.name, crc, name, about: MACHINES[next.settings.model], ...lookOf(next) });
+    if (!shelf.some((one) => one.crc === crc)) {
+      store.put(`rom/${crc}`, rom);
+      desk.remember({ kind: kind.name, crc, name, about: MACHINES[next.settings.model], ...lookOf(next) });
+    }
     desk.replace(next, session && `${session.program.name} was closed.`);
   }
+
+  const shelf = CARTRIDGES.map(({ source, ...card }) => {
+    const { rom, names } = assemble(source), about = card.about;
+    return {
+      ...card, rom, names, crc: numberOf(crc32(rom)), shape: SHAPE,
+      preview(canvas) {
+        const machine = new GameBoy(loadCartridge(rom)), { ppu, sound: ears } = machine.bus;
+        const goOn = (dots) => {
+          for (let left = dots / 4; left > 0;) left -= machine.step();
+          ears.take();
+          drawGame(canvas, ppu.screen, tableOf({ model: 'color', tone: 'Bright' }));
+        };
+        goOn(STILL);
+        return () => goOn(DOTS);
+      },
+      open: () => open(rom, card.name, { names, about }),
+    };
+  });
 
   // --- The picture and the buttons -------------------------------------------------------------
 
@@ -4521,6 +6225,7 @@ function createGames(desk) {
   const kind = {
     name: 'game',
     shape: SHAPE,
+    shelf,
     keyFor: buttonFor,
     inside: insideGameBoy,
     openFile: open, openBattery, pictureOf, lookOf,
@@ -4569,9 +6274,9 @@ function createGames(desk) {
     knows: (machine) => Object.values(MACHINES).includes(machine),
     async openMoment(bytes, { machine, program: crc, note: given }, text) {
       if (mine()?.program.crc !== crc) {
-        const entry = desk.recent.find((one) => one.crc === crc);
-        if (!entry) throw new MomentError(`This moment belongs to ${given?.name ?? 'another game'}. Open that game first, and then this file.`);
-        await kind.openCard(entry); // with what its cartridge keeps, so that there is a way back to that
+        const own = shelf.find((one) => one.crc === crc), entry = desk.recent.find((one) => one.crc === crc);
+        if (!own && !entry) throw new MomentError(`This moment belongs to ${given?.name ?? 'another game'}. Open that game first, and then this file.`);
+        await (own ? own.open() : kind.openCard(entry)); // with what its cartridge keeps, so that there is a way back to that
         if (mine()?.program.crc !== crc) return; // something else was opened meanwhile
       }
       const session = mine(), { cartridge } = session;
@@ -4587,7 +6292,7 @@ return { createGames };
 })();
 
 // src/app/note.js
-const module48 = (() => {
+const module52 = (() => {
 // The line under the picture that says what has just happened, with a way back.
 const { $, tell } = module12;
 
@@ -4621,153 +6326,10 @@ function createNote() {
 return { createNote };
 })();
 
-// src/shared/language.js
-const module49 = (() => {
-// What the assemblers of all machines have in common: words, sums and names.
-
-/** A mistake in the source text. */
-class Mistake extends Error {}
-const fail = (message) => { throw new Mistake(message); };
-
-/** Makes a function that cuts a line into words. `square` is a pattern for what this language has in square brackets. */
-function tokenizer(square) {
-  const TOKEN = new RegExp(String.raw`\s*(?:(;.*)|"((?:[^"\\]|\\.)*)"|'(\\?.)'|%([.#]+)|(0x[\da-f]+|\$[\da-f]+|#[\da-f]+|0b[01]+|\d+)(?!\w)|(\.?[a-z_][\w]*)|(${square})|(<<|>>|[-+*/&|^~(),:=]))`, 'iy');
-  return (line) => {
-    const found = [];
-    TOKEN.lastIndex = 0;
-    while (TOKEN.lastIndex < line.length) {
-      const from = TOKEN.lastIndex, match = TOKEN.exec(line);
-      if (!match) {
-        const rest = line.slice(from).trim();
-        if (!rest) break;
-        fail(rest[0] === '"' || rest[0] === "'" ? 'A quotation mark is missing.' : `${rest.split(/\s/)[0]} is not understood here.`);
-      }
-      const [, comment, text, letter, dots, digits, name, bracket, sign] = match;
-      if (comment !== undefined) break;
-      if (text !== undefined) found.push({ text: text.replace(/\\(.)/g, '$1') });
-      else if (letter !== undefined) found.push({ value: letter.at(-1).charCodeAt(0) });
-      else if (dots) found.push({ dots });
-      else if (digits) found.push({ value: Number(digits.replace(/^[$#]/, '0x')) });
-      else if (name) found.push({ name });
-      else found.push({ sign: bracket ? bracket.replace(/\s/g, '').toUpperCase() : sign });
-    }
-    return found;
-  };
-}
-
-/** Splits a list of tokens at the commas that are not in brackets. */
-function split(list) {
-  if (!list.length) return [];
-  const parts = [[]];
-  let depth = 0;
-  for (const token of list) {
-    if (token.sign === '(') depth++;
-    if (token.sign === ')') depth--;
-    if (token.sign === ',' && depth === 0) parts.push([]); else parts.at(-1).push(token);
-  }
-  return parts;
-}
-
-const BINDS = [['|'], ['^'], ['&'], ['<<', '>>'], ['+', '-'], ['*', '/']];
-const WORK = {
-  '|': (a, b) => a | b, '^': (a, b) => a ^ b, '&': (a, b) => a & b, '<<': (a, b) => a << b, '>>': (a, b) => a >> b,
-  '+': (a, b) => a + b, '-': (a, b) => a - b, '*': (a, b) => a * b, '/': (a, b) => (b ? Math.trunc(a / b) : fail('This divides by zero.')),
-};
-/** Reads something to work out. Returns a function that does it once the names are known. */
-function expression(list) {
-  let at = 0;
-  const is = (sign) => list[at]?.sign === sign;
-  const expect = (sign) => { if (!is(sign)) fail(`A ${sign} is missing.`); at++; };
-  function single() {
-    const token = list[at++];
-    if (!token) fail('Something is missing at the end.');
-    if (token.value !== undefined) return () => token.value;
-    if (token.sign === '-') { const of = single(); return (names) => -of(names); }
-    if (token.sign === '~') { const of = single(); return (names) => ~of(names); }
-    if (token.sign === '(') { const of = level(0); expect(')'); return of; }
-    if (token.name === undefined) fail(`${token.sign ?? 'This'} is not understood here.`);
-    const part = token.name.toLowerCase();
-    if ((part === 'low' || part === 'high') && is('(')) {
-      at++;
-      const of = level(0);
-      expect(')');
-      return (names) => (part === 'low' ? of(names) & 255 : of(names) >> 8 & 255);
-    }
-    if (part === 'here') return (names) => names.here;
-    return (names) => names.find(token.name);
-  }
-  function level(depth) {
-    if (depth === BINDS.length) return single();
-    let left = level(depth + 1);
-    while (BINDS[depth].includes(list[at]?.sign)) {
-      const work = WORK[list[at++].sign], a = left, b = level(depth + 1);
-      left = (names) => work(a(names), b(names));
-    }
-    return left;
-  }
-  const result = level(0);
-  if (at < list.length) fail(`${list[at].name ?? list[at].sign ?? list[at].value ?? 'The end'} is not understood here.`);
-  return result;
-}
-
-/** Everything in a text that has a name. A name with a dot before it belongs to the last place without one. */
-class Names {
-  group = '';
-  labels = new Map(); // name: place
-  numbers = new Map(); // name: { of, names } for "name = something"
-  taken = new Map(); // name: line
-
-  /** `check` fails for what cannot be a name, and `look` knows or refuses names that the text itself does not explain. */
-  constructor({ check, look }) { Object.assign(this, { check, look }); }
-
-  full(name, group = this.group) { return name[0] === '.' ? group + name : name; }
-  take(short, line) {
-    const name = this.full(short);
-    this.check(name);
-    if (this.taken.has(name)) fail(`${name} is already used in line ${this.taken.get(name)}.`);
-    if (name[0] === '.') fail(`${name} needs a name without a dot before it.`);
-    this.taken.set(name, line);
-    return name;
-  }
-  label(short, line, at) {
-    const name = this.take(short, line);
-    this.labels.set(name, at);
-    if (short[0] !== '.') this.group = name;
-  }
-  number(name, of, here) { this.numbers.set(name, { of, here, group: this.group }); }
-
-  /** What names stand for, seen from one place. `isEarly` is for a value that is needed before the whole text was read. */
-  view(here, isEarly = false, group = this.group, busy = []) {
-    return {
-      here,
-      find: (short) => {
-        const name = this.full(short, group), known = this.labels.get(name) ?? this.look(name);
-        if (known !== undefined) return known;
-        const entry = this.numbers.get(name);
-        if (!entry) return fail(isEarly ? `${short} has to be known before this line.` : `There is nothing called ${short}.`);
-        if (busy.includes(name)) fail(`${name} is explained by itself.`);
-        return entry.of(this.view(entry.here, isEarly, entry.group, [...busy, name]));
-      },
-    };
-  }
-  /** Works every number out, also those that are not used. `attempt` is told the line, and what to do. */
-  tryAll(attempt) {
-    for (const [name, { of, here, group }] of this.numbers) attempt(this.taken.get(name), () => of(this.view(here, false, group, [name])));
-  }
-  /** The first name of every place. */
-  places() {
-    const names = new Map();
-    for (const [name, place] of this.labels) if (!names.has(place)) names.set(place, name);
-    return names;
-  }
-}
-return { Mistake, fail, tokenizer, split, expression, Names };
-})();
-
 // src/chip8/assembler.js
-const module50 = (() => {
-const { expression, fail, Mistake, Names, split, tokenizer } = module49;
-const { LEVELS, MACHINES } = module42;
+const module53 = (() => {
+const { expression, fail, Mistake, Names, split, tokenizer } = module15;
+const { LEVELS, MACHINES } = module46;
 
 const START = 0x200;
 const { superchip: SUPER, xochip: XO } = LEVELS;
@@ -5005,8 +6567,8 @@ return { INSTRUCTIONS, DIRECTIVES, assemble };
 })();
 
 // src/chip8/walk.js
-const module51 = (() => {
-const { LEVELS } = module42;
+const module54 = (() => {
+const { LEVELS } = module46;
 
 const START = 0x200;
 
@@ -5044,10 +6606,10 @@ return { walk };
 })();
 
 // src/chip8/disassembler.js
-const module52 = (() => {
-const { LEVELS } = module42;
-const { hex } = module43;
-const { walk } = module51;
+const module55 = (() => {
+const { LEVELS } = module46;
+const { hex } = module47;
+const { walk } = module54;
 
 const START = 0x200;
 const v = (n) => `V${n.toString(16).toUpperCase()}`;
@@ -5149,10 +6711,10 @@ return { describe, decompile };
 })();
 
 // src/chip8/detect.js
-const module53 = (() => {
-const { describe } = module52;
-const { LEVELS, MACHINES } = module42;
-const { walk } = module51;
+const module56 = (() => {
+const { describe } = module55;
+const { LEVELS, MACHINES } = module46;
+const { walk } = module54;
 
 /** The first level that has an instruction, as far as it tells anything. */
 function levelOf(op) {
@@ -5172,7 +6734,7 @@ return { guessMachine };
 })();
 
 // src/chip8/programs/weave.js
-const module54 = (() => {
+const module57 = (() => {
 const WEAVE = String.raw`; WEAVE
 ; Fills the picture with random threads, waits a little and begins again.
 ; A good first program to change: try other pictures for the two tiles.
@@ -5222,7 +6784,7 @@ return { WEAVE };
 })();
 
 // src/chip8/programs/keypad.js
-const module55 = (() => {
+const module58 = (() => {
 const KEYPAD = String.raw`; KEYPAD
 ; Shows the sixteen keys and marks the ones that are held down.
 
@@ -5303,7 +6865,7 @@ return { KEYPAD };
 })();
 
 // src/chip8/programs/worm.js
-const module56 = (() => {
+const module59 = (() => {
 const WORM = String.raw`; WORM
 ; Steer the worm to the food. Every bite makes it longer.
 ; It must not touch the wall or itself.
@@ -5509,7 +7071,7 @@ return { WORM };
 })();
 
 // src/chip8/programs/wall.js
-const module57 = (() => {
+const module60 = (() => {
 const WALL = String.raw`; WALL
 ; Keep the ball in the air and take the wall apart, brick by brick.
 ;
@@ -5795,7 +7357,7 @@ return { WALL };
 })();
 
 // src/chip8/programs/meteors.js
-const module58 = (() => {
+const module61 = (() => {
 const METEORS = String.raw`; METEORS
 ; Fly between the meteors and pick up the crystals, which are worth five points.
 ; The best result is kept, even after the page has been closed.
@@ -6132,7 +7694,7 @@ return { METEORS };
 })();
 
 // src/chip8/programs/lanterns.js
-const module59 = (() => {
+const module62 = (() => {
 const LANTERNS = String.raw`; LANTERNS
 ; A quiet evening at a lake. Space lets another lantern go.
 ;
@@ -6400,13 +7962,13 @@ return { LANTERNS };
 })();
 
 // src/chip8/programs/index.js
-const module60 = (() => {
-const { WEAVE } = module54;
-const { KEYPAD } = module55;
-const { WORM } = module56;
-const { WALL } = module57;
-const { METEORS } = module58;
-const { LANTERNS } = module59;
+const module63 = (() => {
+const { WEAVE } = module57;
+const { KEYPAD } = module58;
+const { WORM } = module59;
+const { WALL } = module60;
+const { METEORS } = module61;
+const { LANTERNS } = module62;
 
 /** The programs that come with the page. All of them were written for it. */
 const PROGRAMS = [
@@ -6421,8 +7983,8 @@ return { PROGRAMS };
 })();
 
 // src/app/colourise.js
-const module61 = (() => {
-const { DIRECTIVES, INSTRUCTIONS } = module50;
+const module64 = (() => {
+const { DIRECTIVES, INSTRUCTIONS } = module53;
 
 const WORDS = new Set([...INSTRUCTIONS, ...DIRECTIVES]);
 const PART = /(;.*)|("(?:[^"\\\n]|\\.)*"?|'\\?.')|((?<=\bpic[ \t]+)[.0-3]+|%[.#]+)|(\.?[a-z_]\w*[ \t]*:)|(0x[\da-f]+\b|[$#][\da-f]+\b|\b0b[01]+\b|\b\d+\b)|(\.?[a-z_]\w*)|(\[\s*i\s*\])/gi;
@@ -6445,9 +8007,9 @@ return { colourise };
 })();
 
 // src/app/editor.js
-const module62 = (() => {
-const { assemble } = module50;
-const { colourise } = module61;
+const module65 = (() => {
+const { assemble } = module53;
+const { colourise } = module64;
 const { $, make, tell } = module12;
 
 const LINE = 20; // pixels, as in the style
@@ -6558,10 +8120,10 @@ return { createEditor };
 })();
 
 // src/chip8/listing.js
-const module63 = (() => {
-const { hex } = module43;
-const { describe } = module52;
-const { LEVELS } = module42;
+const module66 = (() => {
+const { hex } = module47;
+const { describe } = module55;
+const { LEVELS } = module46;
 
 /** The instructions around a place, as many before and after it as asked for. */
 function listing(machine, place, before, after, names = new Map()) {
@@ -6582,11 +8144,11 @@ return { listing };
 })();
 
 // src/app/inside-chip8.js
-const module64 = (() => {
+const module67 = (() => {
 // What the debugger shows of a CHIP-8 machine.
-const { hex } = module43;
-const { listing } = module63;
-const { parts } = module44;
+const { hex } = module47;
+const { listing } = module66;
+const { parts } = module48;
 
 const LIGHT = [...parts('#ffb454'), 255];
 
@@ -6624,7 +8186,7 @@ return { insideChip8 };
 })();
 
 // src/app/keys.js
-const module65 = (() => {
+const module68 = (() => {
 /** The sixteen keys as they lie on the keypad, and where they are on a keyboard. */
 const KEYS = [
   [0x1, 'Digit1', '1'], [0x2, 'Digit2', '2'], [0x3, 'Digit3', '3'], [0xc, 'Digit4', '4'],
@@ -6643,8 +8205,8 @@ return { KEYS, ARROWS, keyFor };
 })();
 
 // src/app/player.js
-const module66 = (() => {
-const { Stepper } = module35;
+const module69 = (() => {
+const { Stepper } = module40;
 
 const FRAME = 1000 / 60;
 const MOST = 4; // frames to catch up at once
@@ -6716,9 +8278,9 @@ return { Player };
 })();
 
 // src/app/settings.js
-const module67 = (() => {
-const { guessMachine } = module53;
-const { MACHINES, WAITS } = module42;
+const module70 = (() => {
+const { guessMachine } = module56;
+const { MACHINES, WAITS } = module46;
 
 const FASTEST = 20000; // instructions in a frame
 
@@ -6741,24 +8303,24 @@ return { FASTEST, usual, cleanSettings, settingsFor };
 })();
 
 // src/app/programs.js
-const module68 = (() => {
+const module71 = (() => {
 // CHIP-8 on the page: its programs, its settings, its debugger and its editor.
-const { Chip8, HEIGHT, WIDTH } = module43;
-const { assemble } = module50;
-const { guessMachine } = module53;
-const { decompile } = module52;
-const { MACHINES, QUIRKS, WAITS } = module42;
-const { PROGRAMS } = module60;
+const { Chip8, HEIGHT, WIDTH } = module47;
+const { assemble } = module53;
+const { guessMachine } = module56;
+const { decompile } = module55;
+const { MACHINES, QUIRKS, WAITS } = module46;
+const { PROGRAMS } = module63;
 const { crc32 } = module1;
 const { MomentError, pack, unpack } = module11;
-const { createEditor } = module62;
+const { createEditor } = module65;
 const { download, fileName } = module14;
-const { insideChip8 } = module64;
-const { keyFor, KEYS } = module65;
+const { insideChip8 } = module67;
+const { keyFor, KEYS } = module68;
 const { $, make } = module12;
-const { COLOURS, drawDots, parts, Screen } = module44;
-const { Player } = module66;
-const { cleanSettings, FASTEST, settingsFor, usual } = module67;
+const { COLOURS, drawDots, parts, Screen } = module48;
+const { Player } = module69;
+const { cleanSettings, FASTEST, settingsFor, usual } = module70;
 
 const MACHINE = 'chip8'; // in saved moments
 const SHAPE = [WIDTH, HEIGHT];
@@ -6925,7 +8487,7 @@ function createPrograms(desk) {
   const kind = {
     name: 'chip8',
     shape: SHAPE,
-    shelf: shelf.map(toCard),
+    shelf: shelf.map((program) => ({ ...toCard(program), open: () => open(program) })),
     keyFor,
     inside: insideChip8,
     open, openFile, edit, toCard,
@@ -6990,7 +8552,7 @@ return { createPrograms };
 })();
 
 // src/app/shelf.js
-const module69 = (() => {
+const module72 = (() => {
 const { $, make } = module12;
 
 /**
@@ -7026,7 +8588,7 @@ return { fillShelf };
 })();
 
 // src/chip8/voice.js
-const module70 = (() => {
+const module73 = (() => {
 const PATTERN_BITS = 128;
 const FADE = 0.002; // seconds to reach full loudness, so that nothing clicks
 const LOUD = 0.8;
@@ -7070,7 +8632,7 @@ return { Voice };
 })();
 
 // src/app/resampler.js
-const module71 = (() => {
+const module74 = (() => {
 const HALF = 16; // samples on each side that count for a new one
 const PLACES = 256; // between two samples, for which the shares are worked out
 
@@ -7134,9 +8696,9 @@ return { Resampler };
 })();
 
 // src/app/sound.js
-const module72 = (() => {
-const { Voice } = module70;
-const { Resampler } = module71;
+const module75 = (() => {
+const { Voice } = module73;
+const { Resampler } = module74;
 
 const AHEAD = 0.05; // seconds between now and the first sound, so that a late picture makes no gap
 const MOST = 0.25; // seconds of sound that may wait
@@ -7218,7 +8780,7 @@ return { Sound };
 })();
 
 // src/app/store.js
-const module73 = (() => {
+const module76 = (() => {
 // Keeps what is saved in the browser, from one visit to the next.
 
 const NAME = 'pocket-emulators', PART = 'kept';
@@ -7281,20 +8843,20 @@ return { createStore };
 })();
 
 // src/app/main.js
-const module74 = (() => {
+const module77 = (() => {
 const { CartridgeError } = module9;
 const { BatteryError } = module10;
 const { about, MomentError } = module11;
 const { createDebugger } = module13;
 const { download, FileError, fileName, kindOf, readBytes, withoutEnding } = module14;
-const { createGames } = module47;
-const { createNote } = module48;
+const { createGames } = module51;
+const { createNote } = module52;
 const { $, make, press, tell } = module12;
-const { COLOURS, fitScreen } = module44;
-const { createPrograms } = module68;
-const { fillShelf } = module69;
-const { Sound } = module72;
-const { createStore } = module73;
+const { COLOURS, fitScreen } = module48;
+const { createPrograms } = module71;
+const { fillShelf } = module72;
+const { Sound } = module75;
+const { createStore } = module76;
 
 const SLOTS = [1, 2, 3, 4];
 const LOOK = 100; // milliseconds between two looks into a machine that runs
@@ -7393,7 +8955,7 @@ async function attempt(action) {
     if (!isKnown) console.error(error);
   }
 }
-const showShelf = () => fillShelf($('shelf'), programs.shelf, { open: (card) => programs.open(card) });
+const showShelf = () => fillShelf($('shelf'), [...games.shelf, ...programs.shelf], { open: (card) => attempt(() => card.open()) });
 function showRecent() {
   $('recent').hidden = !recent.length;
   fillShelf($('recent-cards'), recent.map((entry) => kinds[entry.kind].toCard(entry)), {

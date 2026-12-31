@@ -2,19 +2,20 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { COLOURS, parts } from '../src/app/picture.js';
 import { PROGRAMS } from '../src/chip8/programs/index.js';
+import { CARTRIDGES } from '../src/gameboy/programs/index.js';
 import { COUNTER, counting, openPage, rom } from './helpers-page.js';
 
 const night = (value) => [...parts(COLOURS.Night[value]), 255];
 
 test('the page opens with its own programs on the shelf', async () => {
   const p = await openPage();
-  assert.deepEqual(p.cards().map((card) => card.querySelector('b').textContent), PROGRAMS.map(({ name }) => name));
+  assert.deepEqual(p.cards().map((card) => card.querySelector('b').textContent), [...CARTRIDGES, ...PROGRAMS].map(({ name }) => name));
   for (const id of ['player', 'note', 'recent', 'controls', 'go-home', 'storage-note']) assert.equal(p.shown(id), false, id);
   assert.match(p.text('program'), /No program is running/);
   for (const code of ['KeyP', 'KeyK', 'KeyL', 'F10', 'Backspace', 'Space']) { p.down(code); p.up(code); } // nothing to do them with
   await p.run(3);
 });
-for (const { name } of PROGRAMS) {
+for (const { name } of [...CARTRIDGES, ...PROGRAMS]) {
   test(`${name} plays when its card is clicked`, async () => {
     const p = await openPage();
     await p.card(name);
@@ -28,13 +29,16 @@ for (const { name } of PROGRAMS) {
   });
 }
 test('a card moves while the mouse is on it', async () => {
-  const p = await openPage(), [card] = p.cards(), canvas = card.querySelector('canvas');
-  const picture = () => canvas.getContext('2d').getImageData(0, 0, 128, 64).data.join();
-  const still = picture();
-  card.querySelector('button').dispatchEvent(new p.window.Event('pointerenter'));
-  await p.run(30); assert.notEqual(picture(), still);
-  card.querySelector('button').dispatchEvent(new p.window.Event('pointerleave'));
-  await p.run(1); assert.equal(picture(), still);
+  const p = await openPage(), cards = p.cards();
+  for (const card of [cards[0], cards[CARTRIDGES.length]]) {
+    const canvas = card.querySelector('canvas');
+    const picture = () => canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data.join();
+    const still = picture();
+    card.querySelector('button').dispatchEvent(new p.window.Event('pointerenter'));
+    await p.run(30); assert.notEqual(picture(), still);
+    card.querySelector('button').dispatchEvent(new p.window.Event('pointerleave'));
+    await p.run(1); assert.equal(picture(), still);
+  }
 });
 test('a file plays, and the picture is right', async () => {
   const p = await openPage();
