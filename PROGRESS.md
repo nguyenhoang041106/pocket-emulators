@@ -20,6 +20,8 @@ The work is done in three batches. After each one it stops.
 - [x] Colours for games of the first Game Boy, and two tones for Color games
 - [x] The page plays `.gb` and `.gbc` files: saves of the cartridge, `.sav` files, saved moments, a list of opened games
 - [x] Picture and sound compared with mGBA and Gambatte
+- [x] What is saved just before the page is closed is kept: the page closes every write at once
+- [x] Tests: 881 in all
 - [x] Tried in Chromium at eight window sizes, with a program that keeps everything busy: 60 pictures a second, 3 ms of work for each, no gap in the sound
 
 ## Batch 3: finish (after that)

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { SHADES } from '../src/app/lcd.js';
 import { parts } from '../src/app/picture.js';
+import { pack } from '../src/shared/moment.js';
 import { COUNTER, colours, openPage, rom, shades, tone } from './helpers-page.js';
 
 const grass = (shade) => [...parts(SHADES.Grass[0][shade]), 255];
@@ -293,4 +294,72 @@ test('the page for games works without a place to keep things', async () => {
   assert.equal(p.shown('storage-note'), true);
   await p.type('KeyX'); await p.click('save'); await p.type('KeyZ'); await p.click('load'); await p.run(3);
   assert.deepEqual(middle(p), grass(3));
+});
+
+// What the page shows around the game
+
+test('after a click or a choice with the mouse the keys go to the game again', async () => {
+  const p = await started(), { window } = p;
+  const click = async (id, detail) => { p.$(id).focus(); p.$(id).dispatchEvent(new window.MouseEvent('click', { bubbles: true, detail })); await p.settle(); };
+  await click('save', 1);
+  assert.equal(p.document.activeElement, p.$('screen'));
+  await click('save', 0);
+  assert.equal(p.document.activeElement, p.$('save'), 'whoever works with the keyboard stays where they are');
+  p.$('shades').focus();
+  await p.set('shades', 'Grey');
+  assert.equal(p.document.activeElement, p.$('screen'));
+  await p.click('go-home'); await p.click('go-home');
+  assert.equal(p.document.activeElement, p.$('screen'));
+});
+test('keys that the volume needs, and shortcuts of the browser, do not reach the game', async () => {
+  const p = await started();
+  p.$('volume').focus();
+  p.down('ArrowRight'); await p.run(3);
+  assert.deepEqual(middle(p), grass(0));
+  p.$('screen').focus();
+  for (const more of [{ ctrlKey: true }, { metaKey: true }, { altKey: true }]) {
+    assert.equal(p.down('KeyX', more).defaultPrevented, false); await p.run(3);
+    assert.deepEqual(middle(p), grass(0));
+  }
+});
+test('the sound can be switched off and on with the button', async () => {
+  const p = await started({}, tone(), 'Tone.gb');
+  p.down('KeyX'); await p.run(3);
+  const volume = p.audio.gains[0].gain.value;
+  assert.ok(volume > 0);
+  await p.click('mute');
+  assert.deepEqual([p.audio.gains[0].gain.value, p.$('mute').getAttribute('aria-pressed')], [0, 'true']);
+  await p.click('mute');
+  assert.deepEqual([p.audio.gains[0].gain.value, p.$('mute').getAttribute('aria-pressed')], [volume, 'false']);
+});
+test('what is chosen can be seen: colours, slot and tab', async () => {
+  const p = await started();
+  const swatch = () => [...p.$('shades-swatch').children].map((part) => part.style.background.match(/\d+/g).map(Number));
+  assert.deepEqual(swatch(), [0, 1, 2, 3].map((shade) => grass(shade).slice(0, 3)));
+  await p.set('shades', 'Grey');
+  assert.deepEqual(swatch(), [0, 1, 2, 3].map((shade) => parts(SHADES.Grey[0][shade]).slice(0, 3)));
+  const chosen = () => [...p.$('slots').children].map((button) => button.getAttribute('aria-pressed'));
+  assert.deepEqual(chosen(), ['true', 'false', 'false', 'false']);
+  await p.type('Digit4');
+  assert.deepEqual(chosen(), ['false', 'false', 'false', 'true']);
+  assert.equal(p.shown('no-program'), false);
+  await p.click('tab-guide');
+  assert.equal(p.document.body.dataset.tab, 'guide');
+});
+test('what the page says goes away by itself after a while', async () => {
+  const p = await started();
+  await p.type('KeyK');
+  assert.match(p.note(), /Saved in slot 1/);
+  for (let i = 0; i < 21; i++) p.tick(1000);
+  await p.settle();
+  assert.equal(p.note(), '');
+});
+test('the button for files opens the choice of a file, and a moment of another machine is refused', async (t) => {
+  const p = await started();
+  const asked = t.mock.method(p.window.HTMLInputElement.prototype, 'click', () => {});
+  await p.click('open');
+  assert.equal(asked.mock.callCount(), 1);
+  assert.equal(asked.mock.calls[0].this, p.$('file'));
+  await p.open(pack('Another machine', '12345678', {}), 'Moment.pemu');
+  assert.match(p.note(), /not a saved moment of this page/);
 });
