@@ -187,7 +187,7 @@ export function createGames(desk) {
     stateOf({ player }) {
       if (player.rewinding) return player.canGoBack ? 'Going back' : 'This is as far back as it goes';
       if (!player.playing && !player.problem) return player.isAtBreakpoint() ? 'Stopped at a breakpoint' : 'Paused';
-      return player.problem || ( player.fast ? 'Eight times as fast' : '');
+      return player.problem || (player.fast ? 'Up to eight times as fast' : '');
     },
     hasProblem: ({ player }) => !!player.problem,
     isOver: ({ player }) => !!player.problem,

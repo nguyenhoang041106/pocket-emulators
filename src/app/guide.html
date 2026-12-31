@@ -1,13 +1,14 @@
     <h2>Guide</h2>
     <p>This page plays programs for the CHIP-8, a small machine from 1977 that never existed as a real chip, and games for the Game Boy and the Game Boy Color. It works without the internet and sends nothing anywhere.</p>
     <h3>Game Boy games</h3>
-    <p>Open a file that ends in <b>.gb</b> or <b>.gbc</b>, or drop it on the page. No game comes with it, so you need files of your own. A game inside a ZIP has to be taken out first.</p>
+    <p>Open a file that ends in <b>.gb</b> or <b>.gbc</b>, or drop it on the page. One small game, Firefly Meadow, comes with the page. For all others you need files of your own. A game inside a ZIP has to be taken out first.</p>
     <dl>
       <dt><kbd>↑</kbd> <kbd>↓</kbd> <kbd>←</kbd> <kbd>→</kbd></dt><dd>The control cross</dd>
       <dt><kbd>X</kbd> <kbd>Z</kbd></dt><dd>A and B. They go by their place, so on some keyboards other letters are printed there.</dd>
       <dt><kbd>Enter</kbd> <kbd>Space</kbd></dt><dd>Start and Select</dd>
       <dt><kbd>P</kbd></dt><dd>Pause, and go on</dd>
-      <dt><kbd>G</kbd></dt><dd>Eight times as fast while you hold it, without sound</dd>
+      <dt><kbd>Backspace</kbd></dt><dd>Go back in time while you hold it, up to three minutes</dd>
+      <dt><kbd>G</kbd></dt><dd>Up to eight times as fast while you hold it, without sound</dd>
       <dt><kbd>K</kbd> <kbd>L</kbd></dt><dd>Save this moment in the chosen slot, and load it</dd>
       <dt><kbd>1</kbd> to <kbd>4</kbd></dt><dd>Choose a slot</dd>
       <dt><kbd>M</kbd></dt><dd>Sound off and on</dd>
@@ -17,8 +18,9 @@
       <li><b>The save on the cartridge</b> is the one the game makes itself, in its own menu. The page keeps it for you. As a <b>.sav</b> file it can go to other emulators, and come back from them.</li>
       <li><b>A saved moment</b> is the whole machine at that instant, and works in any game. It holds the save on the cartridge as well, so loading an old moment brings the old save back. Undo is offered right after.</li>
     </ul>
+    <p>Going back in time takes the save on the cartridge back too, to what it was at that moment.</p>
     <p>Many Color games also run on the first Game Boy, and you can choose the machine for them. Games made for the first Game Boy have four shades, and you can choose how those look.</p>
-    <p>Not possible yet: a cable between two machines, the camera, games with a sensor for movement, and the debugger, which works with CHIP-8 programs only.</p>
+    <p>Not possible: a cable between two machines, the camera, and games with a sensor for movement.</p>
     <h3>Playing CHIP-8</h3>
     <dl>
       <dt><kbd>1</kbd> to <kbd>V</kbd></dt><dd>The sixteen keys, as they are shown under the picture. The bright ones are those that the program has asked for.</dd>
@@ -46,8 +48,9 @@
       <dt><kbd>.</kbd> <kbd>,</kbd></dt><dd>One frame on, and back. A frame is a 60th of a second.</dd>
     </dl>
     <p>Click a line of the program to stop there. You can also type a new value into a register while the program is paused. Going back works from there as well.</p>
+    <p>For a Game Boy game there are also its tiles, which are the small squares that every picture is made of, and its palettes. Click a tile to see its bytes in the memory. A file holds no names, so the program shows only addresses. In Firefly Meadow the names are there: type <b>catch</b> into Go to, for example.</p>
     <h3>Writing programs</h3>
-    <p>The editor reads one instruction for each line. Every program that comes with the page can be opened there and changed. A program from a file is turned back into text, but its names and comments are lost for good.</p>
+    <p>The editor reads one instruction for each line. It is for the CHIP-8 only. Every CHIP-8 program that comes with the page can be opened there and changed. A program from a file is turned back into text, but its names and comments are lost for good.</p>
     <pre>speed = 3               ; a number with a name
 x     = V0              ; a register with a name
 

@@ -2,7 +2,7 @@
 
 Emulators of old small machines in one offline browser page: the CHIP-8 of 1977 with its successors, the Game Boy, and the Game Boy Color, with sound.
 
-**No commercial games are included, and the page never downloads anything.** The six CHIP-8 programs on the shelf were written for this project. For the Game Boy you need files of your own.
+**No commercial games are included, and the page never downloads anything.** The six CHIP-8 programs and the Game Boy game on the shelf were written for this project. For any other game you need files of your own.
 
 ## Play
 
@@ -15,10 +15,10 @@ Open `pocket-emulators.html` by double-clicking it. Click a program on the shelf
 | Enter, Space | Start and Select | Space: the key 6 |
 | 1 to 4, Q to R, A to F, Z to V | 1 to 4 choose a slot | The sixteen keys, by their place |
 | P, M | Pause, sound off and on | the same |
-| G (held) | Eight times as fast | the same |
+| G (held) | Up to eight times as fast | the same |
 | K, L | Save and load the moment in the chosen slot | the same |
-| Backspace (held) | | Go back in time |
-| F10, F9, F8 | | One instruction on, one back, one with its whole subroutine |
+| Backspace (held) | Go back in time | the same |
+| F10, F9, F8 | One instruction on, one back, one with its whole subroutine | the same |
 
 ## Game Boy and Game Boy Color
 
@@ -28,8 +28,11 @@ Open `pocket-emulators.html` by double-clicking it. Click a program on the shelf
 - **Cartridges** without a chip and with MBC1, MBC2, MBC3 (with its clock) and MBC5.
 - **Saves of the game itself**, kept in the browser, and as `.sav` files that go to other emulators and back. The clock of a cartridge goes on while the page is closed.
 - **Saved moments** in four slots for each game, and as files.
+- **Going back in time**, by holding a key or by single instructions, up to three minutes. The save on the cartridge goes back too.
+- **A debugger**: the program as text, breakpoints, steps in both directions, registers that can be changed, the memory, the tiles and the palettes.
+- **Firefly Meadow**, a small game of its own with music, for both machines: a jar, a summer night, and one minute to catch what glows. It is written in Game Boy assembly (`src/gameboy/programs/firefly.js`), and `src/gameboy/assembler.js` turns it into a cartridge when the page opens.
 
-It does not have the cable between two machines, the infrared light, the camera, or cartridges with a movement sensor. The debugger and going back in time work with the CHIP-8 only so far. An old game always runs on the first Game Boy, so the colours that a real Game Boy Color would give it are not copied.
+It does not have the cable between two machines, the infrared light, the camera, or cartridges with a movement sensor. An old game always runs on the first Game Boy, so the colours that a real Game Boy Color would give it are not copied. Firefly Meadow leaves out the logo that a real Game Boy looks for in every cartridge, because the logo is not ours to copy. So a real one would refuse to start it.
 
 ## CHIP-8
 
