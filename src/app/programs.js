@@ -240,7 +240,7 @@ export function createPrograms(desk) {
     lookInside: () => inspector.show(true),
     stateOf({ player }) {
       const { machine } = player;
-      if (player.rewinding) return player.history.frames > 0 ? 'Going back' : 'This is as far back as it goes';
+      if (player.rewinding) return player.canGoBack ? 'Going back' : 'This is as far back as it goes';
       if (machine.problem) return machine.problem;
       if (machine.ended) return 'The program has ended.';
       if (!player.playing) return player.isAtBreakpoint() ? 'Stopped at a breakpoint' : 'Paused';

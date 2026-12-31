@@ -8,11 +8,12 @@
  *
  * The machine has: `time` in steps, `frame`, `atFrameStart`, `wish`, `step()`,
  * `save()` and `load(moment)`. Its wish is only looked at when a frame begins.
+ * `save` is given the moment that was kept before, in case they can share something.
  */
 export class History {
   constructor(machine, { every = 60, keep = 36000 } = {}) {
     Object.assign(this, { machine, every, keep });
-    this.moments = []; // { time, frame, moment }, in order
+    this.moments = []; // { time, frame, isStart, moment }, in order; `isStart` tells whether a frame begins there
     this.wishes = new Map(); // by frame
     this.mark();
   }
@@ -20,7 +21,7 @@ export class History {
   /** How many frames it can go back. */
   get frames() { return this.machine.frame - this.moments[0].frame; }
 
-  /** Goes on by one step. What had come after this moment before is forgotten. */
+  /** Goes on by one step, and hands back what the machine says to it. What had come after this moment before is forgotten. */
   step(wish) {
     const { machine } = this;
     if (machine.atFrameStart) {
@@ -28,7 +29,7 @@ export class History {
       if (machine.frame >= this.moments.at(-1).frame + this.every) this.mark();
       machine.wish = wish;
     }
-    machine.step();
+    return machine.step();
   }
   /** Goes on to the end of the frame, or until the question is answered with yes. Tells which. */
   runFrame(wish, question = null) {
@@ -42,7 +43,7 @@ export class History {
   /** Keeps this moment. Needed after every change to the machine that it did not make itself. */
   mark() {
     const { machine, moments } = this;
-    moments.push({ time: machine.time, frame: machine.frame, moment: machine.save() });
+    moments.push({ time: machine.time, frame: machine.frame, isStart: machine.atFrameStart, moment: machine.save(moments.at(-1)?.moment) });
     while (moments.length > 1 && moments[1].frame <= machine.frame - this.keep) moments.shift();
     for (const frame of this.wishes.keys()) if (frame < moments[0].frame) this.wishes.delete(frame); else break;
   }
@@ -52,7 +53,7 @@ export class History {
     const { machine } = this;
     const goal = Math.max(this.moments[0].frame, machine.frame - frames);
     const now = machine.time;
-    this.replay((kept) => kept.frame <= goal && (kept.frame < goal || this.isFrameStart(kept)), () => machine.frame < goal || !machine.atFrameStart);
+    this.replay((kept) => kept.frame <= goal && (kept.frame < goal || kept.isStart), () => machine.frame < goal || !machine.atFrameStart);
     this.forget();
     return machine.time < now;
   }
@@ -66,8 +67,11 @@ export class History {
     this.forget();
   }
 
-  /** Goes to the last moment before this one for which the question is answered with yes. If there is none, nothing changes. */
-  findBack(question) {
+  /**
+   * Goes to the last moment before this one for which the question is answered with yes. If there is none,
+   * nothing changes. `goesOn` is told now and then the frame from which on nothing was found, and may end the search.
+   */
+  findBack(question, goesOn = () => true) {
     const { machine, moments } = this;
     const now = machine.save();
     let end = machine.time;
@@ -80,13 +84,13 @@ export class History {
         this.again();
       }
       if (found >= 0) { this.goTo(found); return true; }
+      if (!goesOn(moments[at].frame)) break;
       end = moments[at].time;
     }
     machine.load(now);
     return false;
   }
 
-  isFrameStart({ moment }) { return moment.left === undefined || moment.left === 0; }
   replay(fits, goesOn) {
     const start = this.moments.findLast(fits) ?? this.moments[0];
     this.machine.load(start.moment);

@@ -66,7 +66,6 @@ h1 { font-size: 16px; font-weight: 650; margin-right: auto; }
 #state.warning { font-size: 15px; }
 #below { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 16px 44px; }
 #transport { display: grid; grid-template-columns: 116px 116px; gap: 8px; }
-#transport:has(#rewind[hidden]) #pause { grid-column: span 2; }
 #pad { display: grid; grid-template-columns: repeat(4, 64px); gap: 6px; }
 #joypad { display: grid; grid-template: "none up none2 gap b a" "left down right gap select start" / 52px 52px 52px 20px 72px 72px; gap: 6px; }
 #pad button, #joypad button {
@@ -200,6 +199,4 @@ kbd {
   #pad button, #joypad button { height: 36px; }
   #pad { grid-template-columns: repeat(8, 52px); }
   #transport { grid-template-columns: repeat(4, auto); }
-  #transport:has(#rewind[hidden]) { grid-template-columns: repeat(3, auto); }
-  #transport:has(#rewind[hidden]) #pause { grid-column: auto; }
 }

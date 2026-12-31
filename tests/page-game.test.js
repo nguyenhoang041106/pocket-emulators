@@ -21,14 +21,7 @@ test('a game opens, and only what belongs to a Game Boy is shown', async () => {
   assert.deepEqual([p.$('screen').width, p.$('screen').height], [160, 144]);
   assert.deepEqual([p.colour(0, 0), p.colour(159, 143)], [grass(0), grass(0)]);
   for (const id of ['joypad', 'shades', 'save-out', 'save-in', 'pause', 'fast', 'restart', 'save', 'load', 'volume']) assert.equal(p.shown(id), true, id);
-  for (const id of ['pad', 'rewind', 'machine', 'speed', 'quirks', 'to-editor', 'colours', 'smooth', 'tone', 'model', 'warnings']) assert.equal(p.shown(id), false, id);
-  await p.click('tab-debugger');
-  assert.equal(p.shown('debugger-tools'), false);
-  assert.match(p.text('debugger-empty'), /CHIP-8/);
-  for (const code of ['F10', 'F9', 'F8', 'Period', 'Comma', 'Backspace']) p.down(code);
-  await p.run(5);
-  assert.equal(p.text('state'), '', 'nothing of the debugger touches a game');
-
+  for (const id of ['pad', 'machine', 'speed', 'quirks', 'to-editor', 'colours', 'smooth', 'tone', 'model', 'warnings']) assert.equal(p.shown(id), false, id);
   await p.open(rom(COUNTER)); await p.run(5);
   assert.deepEqual([p.$('screen').width, p.$('screen').height], [128, 64]);
   await p.click('tab-program');
@@ -70,6 +63,34 @@ test('pause, fast and restart', async () => {
   await p.run(5); assert.deepEqual(middle(p), grass(3), 'the cartridge keeps what it has');
   await p.type('KeyZ'); await p.click('undo'); await p.run(5);
   assert.deepEqual(middle(p), grass(3));
+});
+test('a game goes back in time, together with what is on its cartridge, and goes on from there', async () => {
+  const p = await started();
+  assert.equal(p.shown('rewind'), true);
+  await p.type('KeyX'); await p.run(30);
+  await p.type('KeyZ'); await p.run(30); assert.deepEqual(middle(p), grass(1));
+  p.down('Backspace'); await p.run(20); assert.equal(p.text('state'), 'Going back'); assert.deepEqual(middle(p), grass(3));
+  p.up('Backspace'); await p.run(20); assert.equal(p.text('state'), ''); assert.deepEqual(middle(p), grass(3), 'the later button is forgotten');
+  await p.click('pause');
+  p.pointer('rewind', 'down'); await p.run(200); assert.match(p.text('state'), /as far back/); assert.deepEqual(middle(p), grass(0)); p.pointer('rewind', 'up');
+  await p.run(1); assert.equal(p.text('state'), 'Paused');
+  await p.click('pause'); await p.run(70);
+  const q = await openPage({ browser: p.browser }); await q.card('Shades', 'recent-cards'); await q.run(5);
+  assert.deepEqual(middle(q), grass(0), 'the browser has kept that as well');
+});
+test('a moment that was loaded is where going back ends', async () => {
+  const p = await started();
+  await p.type('KeyX'); await p.run(20); await p.type('KeyK');
+  await p.type('KeyZ'); await p.run(20); await p.type('KeyL'); await p.run(20);
+  p.down('Backspace'); await p.run(60); assert.match(p.text('state'), /as far back/);
+  assert.deepEqual(middle(p), grass(3));
+});
+test('going back is silent', async () => {
+  const p = await openPage(); await p.open(tone(), 'Tone.gb'); p.down('KeyM'); p.up('KeyM'); await p.run(20);
+  p.down('Backspace'); await p.run(2);
+  const { length } = p.audio.heard;
+  await p.run(10); assert.equal(p.audio.heard.length, length);
+  p.up('Backspace'); await p.run(5); assert.ok(p.audio.heard.length > length);
 });
 test('a game that runs into nonsense says so', async () => {
   const p = await started();

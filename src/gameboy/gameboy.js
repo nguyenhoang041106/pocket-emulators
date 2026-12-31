@@ -28,11 +28,11 @@ export class GameBoy {
     return this.bus.cycles - before;
   }
 
-  // The buttons: right, left, up, down, a, b, select, start
-  /** This moment, to be put back with `load`. */
-  save() { return momentOf(this); }
+  /** This moment, to be put back with `load`. See state.js for `before`. */
+  save(before) { return momentOf(this, before); }
   load(moment) { setMoment(this, moment); }
 
+  // The buttons: right, left, up, down, a, b, select, start
   press(button) { this.bus.buttons.press(button); }
   release(button) { this.bus.buttons.release(button); }
 }

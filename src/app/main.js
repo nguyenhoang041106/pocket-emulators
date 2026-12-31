@@ -211,7 +211,6 @@ function whileHeld(element, button, begin = (id) => hold(id, button), end = rele
 whileHeld($('rewind'), null, () => rewind(true), () => rewind(false));
 whileHeld($('fast'), null, () => hurry(true), () => hurry(false));
 function rewind(on) {
-  if (session.kind !== programs) return;
   if (on && !session.player.rewinding) sound.rest();
   session.player.rewinding = on;
 }

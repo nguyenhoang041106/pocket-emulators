@@ -30,12 +30,24 @@ function partsOf({ cpu, bus, cartridge }) {
   };
 }
 
-/** Every value and a copy of every memory, under the name of its part and its own, like `cpu.halted`. */
-export function momentOf(gameboy) {
+function isSame(memory, other) {
+  for (let at = 0; at < memory.length; at++) if (memory[at] !== other[at]) return false;
+  return true;
+}
+
+/**
+ * Every value and a copy of every memory, under the name of its part and its own,
+ * like `cpu.halted`. A memory that is the same as in the moment `before`, if one
+ * is given, is shared with it instead, and so is a picture that is there twice.
+ */
+export function momentOf(gameboy, before = null) {
   const moment = {};
   for (const [name, [part, values, memories = []]] of Object.entries(partsOf(gameboy))) {
     for (const key of values) if (key in part) moment[`${name}.${key}`] = part[key];
-    for (const key of memories) moment[`${name}.${key}`] = part[key].slice();
+    for (const key of memories) {
+      const place = `${name}.${key}`, others = before ? [before[place], place === 'ppu.next' && moment['ppu.screen']] : [];
+      moment[place] = others.find((other) => other && isSame(part[key], other)) ?? part[key].slice();
+    }
   }
   return moment;
 }

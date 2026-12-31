@@ -28,6 +28,13 @@ export class Buttons {
     this.update();
   }
 
+  /** Holds these buttons from now on and no others. */
+  hold(names) {
+    this.held = { 0x10: 0, 0x20: 0 };
+    for (const name of names) { const [half, bit] = find(name); this.held[half] |= bit; }
+    this.update();
+  }
+
   /** Whether the game would see a pressed button now. */
   isAnyVisible() { return (this.r[P1] & 0x0f) !== 0x0f; }
 

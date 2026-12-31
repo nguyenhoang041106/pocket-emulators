@@ -92,14 +92,11 @@ test('it also tells the right place high up in the memory', () => {
   p.tick(3);
   assert.match(p.player.problem, /D3 at C010/);
 });
-test('the player hands the buttons to the machine', () => {
-  const { player, gameboy } = playing();
-  player.hold(new Set(['a', 'left']));
-  assert.deepEqual(gameboy.bus.buttons.held, { 0x10: 0x02, 0x20: 0x01 });
-  player.hold(new Set(['left', 'start']));
-  assert.deepEqual(gameboy.bus.buttons.held, { 0x10: 0x02, 0x20: 0x08 });
-  player.hold(new Set());
-  assert.deepEqual(gameboy.bus.buttons.held, { 0x10: 0, 0x20: 0 });
+test('the player hands the buttons to the machine, with the next frame', () => {
+  const { player, gameboy, tick } = playing(), held = (...buttons) => { player.hold(new Set(buttons)); tick(2); return gameboy.bus.buttons.held; };
+  assert.deepEqual(held('a', 'left'), { 0x10: 0x02, 0x20: 0x01 });
+  assert.deepEqual(held('left', 'start'), { 0x10: 0x02, 0x20: 0x08 });
+  assert.deepEqual(held(), { 0x10: 0, 0x20: 0 });
 });
 
 // What the cartridge keeps

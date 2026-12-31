@@ -151,7 +151,10 @@ export function createGames(desk) {
       keeper.look(now);
       for (const { button, element } of pad) if (element.classList.contains('held') !== held.has(button)) element.classList.toggle('held');
     },
-    stateOf: ({ player }) => player.problem || (!player.playing ? 'Paused' : player.fast ? 'Eight times as fast' : ''),
+    stateOf({ player }) {
+      if (player.rewinding) return player.canGoBack ? 'Going back' : 'This is as far back as it goes';
+      return player.problem || (!player.playing ? 'Paused' : player.fast ? 'Eight times as fast' : '');
+    },
     hasProblem: ({ player }) => !!player.problem,
     isOver: ({ player }) => !!player.problem,
 
@@ -168,7 +171,7 @@ export function createGames(desk) {
       }
       const { program, settings, cartridge } = mine();
       const next = start(program, { ...settings, model: machine === MACHINES.color ? 'color' : 'first' });
-      next.player.machine.load(unpack(bytes, machine, crc, next.player.machine.save()));
+      next.player.load(unpack(bytes, machine, crc, next.player.machine.save()));
       const changes = saveBattery(cartridge, 0) && !same(cartridge.ram, next.cartridge.ram);
       desk.replace(next, changes ? text.replace(/\.$/, ', with the save on its cartridge from that time.') : text);
     },

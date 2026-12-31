@@ -4,6 +4,7 @@ import { GameBoy } from '../src/gameboy/gameboy.js';
 import { loadCartridge } from '../src/gameboy/cartridge/load.js';
 import { pack, unpack, MomentError } from '../src/shared/moment.js';
 import { makeRom } from './helpers-cartridge.js';
+import { busyRom } from './helpers-games.js';
 
 const LINE = 114;
 
@@ -11,28 +12,6 @@ const machineOf = (gameboy) => (gameboy.isColor ? 'Game Boy Color' : 'Game Boy')
 const saveState = (gameboy) => pack(machineOf(gameboy), gameboy.cartridge.id, gameboy.save());
 const loadState = (gameboy, state) => gameboy.load(unpack(state, machineOf(gameboy), gameboy.cartridge.id, gameboy.save()));
 
-// A little game that keeps everything busy: the timer, sprites and window, a copy
-// of the sprites in every picture, the banks and the RAM of the cartridge, sound.
-const BUSY = [
-  0x31, 0xfe, 0xff, // ld sp,fffe
-  0x21, 0x00, 0x02, 0x11, 0x80, 0xff, 0x06, 0x0a, 0x2a, 0x12, 0x1c, 0x05, 0x20, 0xfa, // the copy routine goes to ff80
-  0x3e, 0x0a, 0xea, 0x00, 0x00, // RAM on
-  ...[[0x06, 0xf3], [0x07, 0x05], [0xff, 0x05], [0x4a, 0x20], [0x4b, 0x30], [0x12, 0xf3], [0x11, 0x20], [0x14, 0xc7], [0x40, 0xf3]].flatMap(([to, value]) => [0x3e, value, 0xe0, to]),
-  0xfb, // ei
-  // the loop
-  0xf0, 0x04, 0x5f, 0x16, 0xc1, 0x12, // a byte from the divider to c1xx
-  0xea, 0x00, 0x20, 0xfa, 0x00, 0x40, // another bank, and its first byte
-  0x26, 0xa0, 0x6b, 0x86, 0x77, // added to the RAM of the cartridge
-  0x26, 0x98, 0x77, 0x26, 0x80, 0x77, // to the map and the tiles of the picture
-  0xe0, 0x43, 0xf0, 0x26, 0x26, 0xc2, 0x77, // the scrolling; the sound channels
-  0x18, 0xe1 + 0x00,
-];
-BUSY[BUSY.length - 1] = 0x100 - (BUSY.length - BUSY.indexOf(0xfb) - 1);
-const COPY = [0x3e, 0xc1, 0xe0, 0x46, 0x3e, 0x28, 0x3d, 0x20, 0xfd, 0xc9];
-const busyRom = (options = {}) => makeRom({ type: 0x03, banks: 8, ramCode: 3, ...options, bytes: {
-  0x0100: [0x00, 0xc3, 0x50, 0x01], 0x0150: BUSY, 0x0200: COPY,
-  0x0040: [0xf5, 0xcd, 0x80, 0xff, 0xf1, 0xd9], 0x0050: [0xf5, 0xf0, 0x42, 0x3c, 0xe0, 0x42, 0xf1, 0xd9], ...options.bytes,
-} });
 const start = (options) => new GameBoy(loadCartridge(busyRom(options)));
 const run = (gameboy, cycles) => { const end = gameboy.cpu.cycles + cycles; while (gameboy.cpu.cycles < end) gameboy.step(); return gameboy; };
 const same = (a, b, message) => assert.ok(Buffer.from(a).equals(Buffer.from(b)), message);
