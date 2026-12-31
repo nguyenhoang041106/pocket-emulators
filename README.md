@@ -68,7 +68,7 @@ npm run build
 
 ## How it is tested
 
-881 tests, which need about half a minute.
+887 tests, which need about half a minute.
 
 The Game Boy:
 

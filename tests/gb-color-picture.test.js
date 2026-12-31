@@ -223,3 +223,14 @@ test('a frame passes with every flag of the map set, and without a pause', () =>
   pass(bus, FRAME);
   assert.equal(bus.ppu.screen[0], 28);
 });
+
+test('the bit of the map without a meaning changes nothing', () => {
+  const pictures = [0x00, 0x10].map((attributes) => {
+    const bus = darkColorBus();
+    setTile(bus, 1, SLOPE);
+    setMap(bus, 0x9800, 1, attributes);
+    return dots(bus).slice(0, 8);
+  });
+  assert.deepEqual(pictures[0], pictures[1]);
+  assert.deepEqual(row(pictures[0][0], 0, 4), [0, 1, 2, 3]);
+});
