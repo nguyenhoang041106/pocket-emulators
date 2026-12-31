@@ -31,7 +31,7 @@ export const insideChip8 = {
   size: ({ memory }) => memory.length,
   read: ({ memory }, at) => memory[at % memory.length],
   /** A sprite: a row of eight dots in each byte. */
-  draw(dots, byteAt) {
-    for (let dot = 0; dot < 128; dot++) if (byteAt(dot >> 3) >> 7 - (dot & 7) & 1) dots.set(LIGHT, dot * 4);
+  draw(data, byteAt) {
+    for (let dot = 0; dot < 128; dot++) if (byteAt(dot >> 3) >> 7 - (dot & 7) & 1) data.set(LIGHT, dot * 4);
   },
 };

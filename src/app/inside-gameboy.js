@@ -1,12 +1,12 @@
 // What the debugger shows of a Game Boy, and its tiles and palettes.
 import { PORTS } from '../gameboy/language.js';
 import { listing } from '../gameboy/listing.js';
-import { coloursFor, lightTable } from './lcd.js';
+import { coloursFor, lightTable, paint } from './lcd.js';
 import { $, press, tell } from './page.js';
 import { parts } from './picture.js';
 
 const hex = (value, digits) => value.toString(16).toUpperCase().padStart(digits, '0');
-const LIGHTS = ['#2a3850', '#5f7ba6', '#a9c4e6', '#ffffff'].map((colour) => [...parts(colour), 255]);
+const LIGHTS = Uint32Array.from(['#2a3850', '#5f7ba6', '#a9c4e6', '#ffffff'].map(parts), ([red, green, blue]) => 0xff000000 | blue << 16 | green << 8 | red);
 const TILES = 384, ACROSS = 16, FIRST = 0x8000, BANK = 0x2000;
 const GROUPS = 8, WIDE = 5; // palettes in a row, and dots from one to the next
 
@@ -22,15 +22,15 @@ function drawing(canvas, draw) {
 let bank = 0; // of the tiles that are shown
 
 function drawTiles({ bus: { vram } }) {
-  drawing($('tiles'), (data) => {
-    for (let tile = 0; tile < TILES; tile++) {
-      const left = tile % ACROSS * 8, top = Math.floor(tile / ACROSS) * 8;
-      for (let y = 0; y < 8; y++) {
-        const at = bank * BANK + tile * 16 + y * 2, low = vram[at], high = vram[at + 1];
-        for (let x = 0; x < 8; x++) data.set(LIGHTS[dotOf(low, high, x)], ((top + y) * ACROSS * 8 + left + x) * 4);
-      }
+  const wide = ACROSS * 8, dots = new Uint8Array(TILES * 64);
+  for (let tile = 0; tile < TILES; tile++) {
+    const corner = Math.floor(tile / ACROSS) * 8 * wide + tile % ACROSS * 8;
+    for (let y = 0; y < 8; y++) {
+      const at = bank * BANK + tile * 16 + y * 2, low = vram[at], high = vram[at + 1];
+      for (let x = 0; x < 8; x++) dots[corner + y * wide + x] = dotOf(low, high, x);
     }
-  });
+  }
+  drawing($('tiles'), (data) => paint(dots, LIGHTS, data));
 }
 /** The palettes in the colours of the page: those of the background above, and those of the sprites below. */
 function drawPalettes({ bus: { isColor, palettes, io: { values } } }, { shades, tone }) {
@@ -77,8 +77,8 @@ export const insideGameBoy = {
   size: () => 0x10000,
   read: ({ bus }, at) => bus.peek(at & 0xffff),
   /** Two tiles, one below the other: two bytes for each row of eight dots. */
-  draw(dots, byteAt) {
-    for (let y = 0; y < 16; y++) for (let x = 0; x < 8; x++) dots.set(LIGHTS[dotOf(byteAt(y * 2), byteAt(y * 2 + 1), x)], (y * 8 + x) * 4);
+  draw(data, byteAt) {
+    paint(Array.from({ length: 128 }, (_, dot) => dotOf(byteAt((dot >> 3) * 2), byteAt((dot >> 3) * 2 + 1), dot & 7)), LIGHTS, data);
   },
 
   /** Once, for the parts that only this machine has. `goTo` shows a place in the memory. */
