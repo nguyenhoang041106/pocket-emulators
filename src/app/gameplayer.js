@@ -30,7 +30,6 @@ export class GamePlayer extends Stepper {
     this.wish = new Set(); // the buttons that are pressed now
     this.owed = 0; // dots; less than none if the last instruction ran over the end
     this.owedBack = 0; // milliseconds
-    this.looked = 0; // frames in which the last breakpoint was looked for
     this.changed();
     this.play();
   }
@@ -103,8 +102,7 @@ export class GamePlayer extends Stepper {
   frame() { super.frame(); this.beQuiet(); }
   frameBack() { const isDone = super.frameBack(); this.beQuiet(); return isDone; }
   backToBreakpoint() {
-    const start = this.clock(), now = this.course.frame;
-    const isFound = super.backToBreakpoint((from) => { this.looked = now - from; return this.clock() - start < SEARCH; });
+    const start = this.clock(), isFound = super.backToBreakpoint(() => this.clock() - start < SEARCH);
     this.beQuiet();
     return isFound;
   }

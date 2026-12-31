@@ -123,7 +123,7 @@
   </div>
 
   <div id="debugger" role="tabpanel" aria-labelledby="tab-debugger" hidden>
-    <p id="debugger-empty">The debugger works with CHIP-8 programs. Start one to look inside it.</p>
+    <p id="debugger-empty">Start a program or a game to look inside it.</p>
     <div id="debugger-tools" hidden>
       <div class="tools">
         <button id="step-back" type="button" class="plain" title="F9">Step back</button>
@@ -148,7 +148,17 @@
         <button id="follow-i" type="button" class="plain" aria-pressed="true">Follow I</button>
         <input id="memory-at" class="hex" size="6" spellcheck="false" aria-label="Show the memory from this address" placeholder="Go to">
       </div>
-      <div id="memory"><pre id="dump"></pre><canvas id="tile" width="8" height="16" role="img" aria-label="The first 16 bytes as a picture"></canvas></div>
+      <div id="memory"><pre id="dump"></pre><canvas id="tile" width="8" height="16" role="img" aria-label="The first bytes as a picture"></canvas></div>
+      <div id="art" data-for="game" hidden>
+        <div class="pair">
+          <h3>Tiles</h3>
+          <button id="tile-bank" type="button" class="plain" aria-pressed="false">Bank 1</button>
+        </div>
+        <canvas id="tiles" width="128" height="192" role="img" aria-label="All tiles"></canvas>
+        <p class="quiet">Click a tile to see its bytes in the memory. <span id="tile-about" hidden></span></p>
+        <h3>Palettes</h3>
+        <canvas id="palettes" width="39" height="5" role="img" aria-label="The palettes of the background above, and those of the sprites below"></canvas>
+      </div>
     </div>
   </div>
 

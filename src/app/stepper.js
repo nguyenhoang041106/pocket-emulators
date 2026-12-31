@@ -12,6 +12,7 @@ export class Stepper {
   playing = false;
   rewinding = false;
   fast = false;
+  looked = 0; // frames in which the last breakpoint was looked for
 
   /** `memory` is for the history, and `patience` says how many frames a subroutine may take when it is stepped over. */
   constructor({ memory, patience }) { Object.assign(this, { memory, patience }); }
@@ -32,8 +33,12 @@ export class Stepper {
   frame() { this.pause(); this.run(); }
   stepBack() { this.pause(); return this.history.stepBack(); }
   frameBack() { this.pause(); return this.history.back(this.course.atFrameStart ? 1 : 0); }
-  /** `goesOn` is asked now and then whether to look further back. */
-  backToBreakpoint(goesOn) { this.pause(); return this.history.findBack(() => this.isAtBreakpoint(), goesOn); }
+  /** Tells whether there was one. `goesOn` is asked now and then whether to look further back. */
+  backToBreakpoint(goesOn = () => true) {
+    const now = this.course.frame;
+    this.pause();
+    return this.history.findBack(() => this.isAtBreakpoint(), (from) => { this.looked = now - from; return goesOn(); });
+  }
 
   /** Goes on until the question is answered with yes, or something else stops the program. */
   until(question) {

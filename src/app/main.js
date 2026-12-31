@@ -1,6 +1,7 @@
 import { CartridgeError } from '../gameboy/cartridge/load.js';
 import { BatteryError } from '../gameboy/cartridge/battery.js';
 import { about, MomentError } from '../shared/moment.js';
+import { createDebugger } from './debugger.js';
 import { download, FileError, fileName, kindOf, readBytes, withoutEnding } from './files.js';
 import { createGames } from './games.js';
 import { createNote } from './note.js';
@@ -12,6 +13,7 @@ import { Sound } from './sound.js';
 import { createStore } from './store.js';
 
 const SLOTS = [1, 2, 3, 4];
+const LOOK = 100; // milliseconds between two looks into a machine that runs
 const RECENT = 12; // programs from files that are remembered
 
 const kept = createStore(() => window.indexedDB);
@@ -72,7 +74,8 @@ function use(next, isBack = false) {
   for (const part of document.querySelectorAll('[data-for]')) part.hidden = part.dataset.for !== kind.name;
   document.body.dataset.kind = kind.name;
   [$('screen').width, $('screen').height] = kind.shape;
-  kind.show(session, isOther, isBack);
+  if (isOther) inspector.reset();
+  kind.show(session, isBack);
   showSlots();
   goHome(false);
   isStale = true;
@@ -219,6 +222,28 @@ function hurry(on) {
   session.player.fast = on;
 }
 
+// --- The debugger ------------------------------------------------------------------------
+
+let looked = 0;
+const inspector = createDebugger({ get: () => session, changed() { isStale = true; inspector.show(true); } });
+/** Something that stops the program and moves it a little. */
+const move = (action) => () => {
+  pause();
+  const result = session.player[action]();
+  inspector.look();
+  inspector.show(true);
+  return result;
+};
+const MOVES = { step: move('step'), 'step-back': move('stepBack'), 'step-over': move('stepOver'), 'step-out': move('stepOut'), 'frame-on': move('frame'), 'frame-back': move('frameBack') };
+MOVES['point-back'] = () => {
+  const { player } = session, { frames } = player.history;
+  if (!player.breakpoints.size) note.say('There is no breakpoint yet. Click a line of the program to make one.');
+  else if (!move('backToBreakpoint')()) {
+    note.say(player.looked < frames ? `No breakpoint was reached in the ${Math.round(player.looked / 60)} seconds before this moment.` : 'No breakpoint was reached before this moment.');
+  }
+};
+for (const [id, action] of Object.entries(MOVES)) $(id).addEventListener('click', () => { if (!$('player').hidden) action(); });
+
 // --- Saved moments ----------------------------------------------------------------------
 
 const time = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
@@ -312,7 +337,7 @@ function showTab(name) {
     $(tab).hidden = tab !== name;
     $(`tab-${tab}`).setAttribute('aria-selected', String(tab === name));
   }
-  programs.lookInside();
+  inspector.show(true);
 }
 for (const tab of $('tabs').children) tab.addEventListener('click', () => showTab(tab.id.slice('tab-'.length)));
 
@@ -320,6 +345,7 @@ for (const tab of $('tabs').children) tab.addEventListener('click', () => showTa
 
 const DO = { KeyP: toggle, KeyM: mute, KeyK: saveMoment, KeyL: loadMoment };
 for (const number of SLOTS) DO[`Digit${number}`] = () => choose(number); // on the CHIP-8 these are keys of the machine
+const AGAIN = { F10: MOVES.step, F9: MOVES['step-back'], F8: MOVES['step-over'], Period: MOVES['frame-on'], Comma: MOVES['frame-back'] }; // again and again while it is held
 const HOLD = { Backspace: rewind, KeyG: hurry };
 /** Whether the element that has the focus needs the key for itself. */
 function isTaken({ target, code }) {
@@ -333,7 +359,7 @@ window.addEventListener('keydown', (e) => {
   const { kind } = session, button = kind.keyFor(e.code);
   if (button !== undefined) hold(e.code, button);
   else if (HOLD[e.code]) HOLD[e.code](true);
-  else if (kind.keys[e.code]) kind.keys[e.code](); // again and again while it is held
+  else if (AGAIN[e.code]) AGAIN[e.code]();
   else if (DO[e.code]) { if (!e.repeat) DO[e.code](); }
   else return;
   e.preventDefault();
@@ -370,6 +396,7 @@ function frame(now) {
     kind.draw(session, $('screen'), isStale);
     isStale = false;
     kind.look(session, now);
+    if (!$('debugger').hidden && (!player.playing || now - looked >= LOOK)) { inspector.show(); looked = now; }
     const state = kind.stateOf(session);
     if ($('state').textContent !== state) $('state').textContent = state;
     $('state').className = kind.hasProblem(session) ? 'warning' : '';

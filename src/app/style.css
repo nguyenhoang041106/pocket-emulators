@@ -144,7 +144,11 @@ summary { cursor: pointer; color: var(--quiet); font-size: 13px; }
 #dump { flex: 1; min-width: 0; padding: 8px 10px; background: var(--ground); border-radius: 6px; font: 12px/1.5 var(--code); overflow-x: auto; }
 #dump i { font-style: normal; color: var(--quiet); }
 #dump b { color: var(--button); font-weight: 600; }
-#tile { width: 56px; height: 112px; image-rendering: pixelated; border-radius: 4px; background: var(--ground); flex: none; }
+#tile, #tiles, #palettes { image-rendering: pixelated; border-radius: 4px; background: var(--ground); }
+#tile { width: 56px; height: 112px; flex: none; }
+#art { display: grid; gap: 12px; }
+#tiles { width: 100%; height: auto; cursor: pointer; }
+#palettes { width: 100%; height: auto; }
 
 #editor { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(120px, 1fr) auto auto; gap: 10px; }
 #paper { min-height: 0; overflow: auto; display: grid; grid-template-columns: auto minmax(0, 1fr); align-content: start; background: var(--ground); border-radius: 6px; font: 13px/20px var(--code); }

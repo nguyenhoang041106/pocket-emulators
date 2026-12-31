@@ -6,6 +6,7 @@ import { MomentError, pack, unpack } from '../shared/moment.js';
 import { buttonFor, BUTTONS, pressed } from './buttons.js';
 import { download, FileError, fileName } from './files.js';
 import { GamePlayer } from './gameplayer.js';
+import { insideGameBoy } from './inside-gameboy.js';
 import { createKeeper } from './keeper.js';
 import { cleanGameSettings, coloursFor, drawGame, HEIGHT, MODELS, SHADES, TONES, WIDTH } from './lcd.js';
 import { $, make, tell } from './page.js';
@@ -43,7 +44,11 @@ export function createGames(desk) {
     return { kind, program, settings, player, cartridge, keeper };
   }
   /** The same game from its start, with what its cartridge has now or with something else. */
-  const again = ({ program, settings, cartridge }, battery = saveBattery(cartridge, seconds())) => start(program, settings, battery);
+  function again({ program, settings, cartridge, player }, battery = saveBattery(cartridge, seconds())) {
+    const next = start(program, settings, battery);
+    next.player.breakpoints = player.breakpoints;
+    return next;
+  }
 
   async function open(rom, name) {
     const { id, header, warnings } = loadCartridge(rom); // refuses what is no game
@@ -118,7 +123,7 @@ export function createGames(desk) {
     name: 'game',
     shape: SHAPE,
     keyFor: buttonFor,
-    keys: {},
+    inside: insideGameBoy,
     openFile: open, openBattery, pictureOf, lookOf,
     toCard: (entry) => ({ ...entry, shape: SHAPE, preview: (canvas) => { drawGame(canvas, entry.dots, tableOf({ ...entry.settings, model: entry.model })); return null; } }),
     async openCard({ name, crc }) {
@@ -128,7 +133,7 @@ export function createGames(desk) {
     },
     cleanCard: (entry) => entry,
 
-    show(session, isOther, isBack) {
+    show(session, isBack) {
       const { program: { header, warnings }, cartridge } = session;
       if (isBack) cartridge.unsaved = true; // a newer run may have kept something else
       tell('warnings', warnings.join(' '));
@@ -153,7 +158,8 @@ export function createGames(desk) {
     },
     stateOf({ player }) {
       if (player.rewinding) return player.canGoBack ? 'Going back' : 'This is as far back as it goes';
-      return player.problem || (!player.playing ? 'Paused' : player.fast ? 'Eight times as fast' : '');
+      if (!player.playing && !player.problem) return player.isAtBreakpoint() ? 'Stopped at a breakpoint' : 'Paused';
+      return player.problem || ( player.fast ? 'Eight times as fast' : '');
     },
     hasProblem: ({ player }) => !!player.problem,
     isOver: ({ player }) => !!player.problem,
@@ -169,8 +175,8 @@ export function createGames(desk) {
         await kind.openCard(entry); // with what its cartridge keeps, so that there is a way back to that
         if (mine()?.program.crc !== crc) return; // something else was opened meanwhile
       }
-      const { program, settings, cartridge } = mine();
-      const next = start(program, { ...settings, model: machine === MACHINES.color ? 'color' : 'first' });
+      const session = mine(), { cartridge } = session;
+      const next = again({ ...session, settings: { ...session.settings, model: machine === MACHINES.color ? 'color' : 'first' } }, null);
       next.player.load(unpack(bytes, machine, crc, next.player.machine.save()));
       const changes = saveBattery(cartridge, 0) && !same(cartridge.ram, next.cartridge.ram);
       desk.replace(next, changes ? text.replace(/\.$/, ', with the save on its cartridge from that time.') : text);

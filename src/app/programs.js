@@ -7,11 +7,11 @@ import { MACHINES, QUIRKS, WAITS } from '../chip8/machines.js';
 import { PROGRAMS } from '../chip8/programs/index.js';
 import { crc32 } from '../shared/crc32.js';
 import { MomentError, pack, unpack } from '../shared/moment.js';
-import { createDebugger } from './debugger.js';
 import { createEditor } from './editor.js';
 import { download, fileName } from './files.js';
+import { insideChip8 } from './inside-chip8.js';
 import { keyFor, KEYS } from './keys.js';
-import { $, make, press } from './page.js';
+import { $, make } from './page.js';
 import { COLOURS, drawDots, parts, Screen } from './picture.js';
 import { Player } from './player.js';
 import { cleanSettings, FASTEST, settingsFor, usual } from './settings.js';
@@ -21,7 +21,6 @@ const SHAPE = [WIDTH, HEIGHT];
 const LEVEL_MACHINES = ['chip8', 'superchip', 'xochip'];
 const FLICKER = 0.5; // of the light that stays for a frame
 const STILL = 200; // frames until the picture on a card
-const LOOK = 100; // milliseconds between two looks into a machine that runs
 
 const crcOf = (rom) => crc32(rom).toString(16).padStart(8, '0');
 /** What the assembler knows about a program. */
@@ -148,28 +147,6 @@ export function createPrograms(desk) {
     store.remove(`settings/${program.crc}`);
   });
 
-  // --- The debugger ------------------------------------------------------------------------
-
-  let looked = 0;
-  const inspector = createDebugger({ get: mine, changed: () => { desk.redraw(); inspector.show(true); } });
-  /** Something that stops the program and moves it a little. */
-  const move = (action) => () => {
-    if (!mine() || $('player').hidden) return;
-    const { player } = mine();
-    if (player.playing) sound.rest();
-    player[action]();
-    desk.redraw();
-    inspector.look();
-    inspector.show(true);
-  };
-  const MOVES = { step: move('step'), 'step-back': move('stepBack'), 'step-over': move('stepOver'), 'step-out': move('stepOut'), 'frame-on': move('frame'), 'frame-back': move('frameBack') };
-  MOVES['point-back'] = () => {
-    if (!mine().player.breakpoints.size) { note.say('There is no breakpoint yet. Click a line of the program to make one.'); return; }
-    move('backToBreakpoint')();
-    if (!mine().player.isAtBreakpoint()) note.say('No breakpoint was reached before this moment.');
-  };
-  for (const [id, action] of Object.entries(MOVES)) $(id).addEventListener('click', action);
-
   // --- The editor ----------------------------------------------------------------------------
 
   const editor = createEditor({
@@ -206,14 +183,13 @@ export function createPrograms(desk) {
     shape: SHAPE,
     shelf: shelf.map(toCard),
     keyFor,
-    keys: { F10: MOVES.step, F9: MOVES['step-back'], F8: MOVES['step-over'], Period: MOVES['frame-on'], Comma: MOVES['frame-back'] },
+    inside: insideChip8,
     open, openFile, edit, toCard,
     openCard: (entry) => open({ name: entry.name, rom: entry.rom }),
     cleanCard: (entry) => ({ ...entry, settings: cleanSettings(entry.settings) ?? settingsFor(entry.rom, entry.name) }),
     setDraft: (text) => editor.set(text),
 
-    show({ program }, isOther) {
-      if (isOther) inspector.reset();
+    show({ program }) {
       showSettings();
       labelPad(program);
     },
@@ -230,14 +206,12 @@ export function createPrograms(desk) {
       drawn = machine.time;
       drawnFrame = machine.frame;
     },
-    look(session, now) {
+    look(session) {
       const { player, program } = session, { machine } = player;
       showPad(player);
       if (machine.flagsChanged) { machine.flagsChanged = false; store.put(`flags/${program.crc}`, [...machine.flags]); }
-      if (!$('debugger').hidden && (!player.playing || now - looked >= LOOK)) { inspector.show(); looked = now; }
       if (!$('editor').hidden) editor.mark(!player.playing && session.source === $('source').value ? session.lines?.get(machine.pc) : undefined);
     },
-    lookInside: () => inspector.show(true),
     stateOf({ player }) {
       const { machine } = player;
       if (player.rewinding) return player.canGoBack ? 'Going back' : 'This is as far back as it goes';
