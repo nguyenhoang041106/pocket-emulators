@@ -1,11 +1,8 @@
+import { expression, fail, Mistake, Names, split, tokenizer } from '../shared/language.js';
 import { LEVELS, MACHINES } from './machines.js';
 
 const START = 0x200;
 const { superchip: SUPER, xochip: XO } = LEVELS;
-
-/** A mistake in the source text. */
-class Mistake extends Error {}
-const fail = (message) => { throw new Mistake(message); };
 
 // What an operand can be: Vx, a word with a meaning, a range of registers, or something to work out.
 const r = { kind: 'register' }, range = { kind: 'range' }, long = { kind: 'long' };
@@ -66,85 +63,7 @@ export const INSTRUCTIONS = Object.keys(FORMS);
 export const DIRECTIVES = ['DB', 'DW', 'DS', 'PIC', 'ORG', 'ALIGN', 'MACHINE', 'SPEED'];
 const MEANINGS = new Set(['I', 'DT', 'ST', 'K', 'F', 'HF', 'B', 'R', 'LONG', 'HERE']);
 
-const TOKEN = /\s*(?:(;.*)|"((?:[^"\\]|\\.)*)"|'(\\?.)'|%([.#]+)|(0x[\da-f]+|\$[\da-f]+|#[\da-f]+|0b[01]+|\d+)(?!\w)|(\.?[a-z_][\w]*)|(\[\s*i\s*\])|(<<|>>|[-+*/&|^~(),:=]))/iy;
-
-function tokens(line) {
-  const found = [];
-  TOKEN.lastIndex = 0;
-  while (TOKEN.lastIndex < line.length) {
-    const from = TOKEN.lastIndex, match = TOKEN.exec(line);
-    if (!match) {
-      const rest = line.slice(from).trim();
-      if (!rest) break;
-      fail(rest[0] === '"' || rest[0] === "'" ? 'A quotation mark is missing.' : `${rest.split(/\s/)[0]} is not understood here.`);
-    }
-    const [, comment, text, letter, dots, digits, name, square, sign] = match;
-    if (comment !== undefined) break;
-    if (text !== undefined) found.push({ text: text.replace(/\\(.)/g, '$1') });
-    else if (letter !== undefined) found.push({ value: letter.at(-1).charCodeAt(0) });
-    else if (dots) found.push({ dots });
-    else if (digits) found.push({ value: Number(digits.replace(/^[$#]/, '0x')) });
-    else if (name) found.push({ name });
-    else found.push({ sign: square ? '[I]' : sign });
-  }
-  return found;
-}
-
-/** Splits a list of tokens at the commas that are not in brackets. */
-function split(list) {
-  if (!list.length) return [];
-  const parts = [[]];
-  let depth = 0;
-  for (const token of list) {
-    if (token.sign === '(') depth++;
-    if (token.sign === ')') depth--;
-    if (token.sign === ',' && depth === 0) parts.push([]); else parts.at(-1).push(token);
-  }
-  return parts;
-}
-
-const BINDS = [['|'], ['^'], ['&'], ['<<', '>>'], ['+', '-'], ['*', '/']];
-const WORK = {
-  '|': (a, b) => a | b, '^': (a, b) => a ^ b, '&': (a, b) => a & b, '<<': (a, b) => a << b, '>>': (a, b) => a >> b,
-  '+': (a, b) => a + b, '-': (a, b) => a - b, '*': (a, b) => a * b, '/': (a, b) => (b ? Math.trunc(a / b) : fail('This divides by zero.')),
-};
-/** Reads something to work out. Returns a function that does it once the names are known. */
-function expression(list) {
-  let at = 0;
-  const is = (sign) => list[at]?.sign === sign;
-  const expect = (sign) => { if (!is(sign)) fail(`A ${sign} is missing.`); at++; };
-  function single() {
-    const token = list[at++];
-    if (!token) fail('Something is missing at the end.');
-    if (token.value !== undefined) return () => token.value;
-    if (token.sign === '-') { const of = single(); return (names) => -of(names); }
-    if (token.sign === '~') { const of = single(); return (names) => ~of(names); }
-    if (token.sign === '(') { const of = level(0); expect(')'); return of; }
-    if (token.name === undefined) fail(`${token.sign ?? 'This'} is not understood here.`);
-    const part = token.name.toLowerCase();
-    if ((part === 'low' || part === 'high') && is('(')) {
-      at++;
-      const of = level(0);
-      expect(')');
-      return (names) => (part === 'low' ? of(names) & 255 : of(names) >> 8 & 255);
-    }
-    if (part === 'here') return (names) => names.here;
-    return (names) => names.find(token.name);
-  }
-  function level(depth) {
-    if (depth === BINDS.length) return single();
-    let left = level(depth + 1);
-    while (BINDS[depth].includes(list[at]?.sign)) {
-      const work = WORK[list[at++].sign], a = left, b = level(depth + 1);
-      left = (names) => work(a(names), b(names));
-    }
-    return left;
-  }
-  const result = level(0);
-  if (at < list.length) fail(`${list[at].name ?? list[at].sign ?? list[at].value ?? 'The end'} is not understood here.`);
-  return result;
-}
-
+const tokens = tokenizer(String.raw`\[\s*i\s*\]`);
 const REGISTER = /^v([\da-f])$/i;
 
 /**
@@ -156,13 +75,17 @@ const REGISTER = /^v([\da-f])$/i;
  */
 export function assemble(source) {
   const errors = [];
-  const numbers = new Map(); // name: { of, line, here } for "name = something"
   const registers = new Map(); // name: register
-  const labels = new Map(); // name: place
-  const taken = new Map(); // name: line
+  const words = new Names({
+    check(name) {
+      if (REGISTER.test(name)) fail(`${name} is a register, so it cannot be the name of something else.`);
+      if (MEANINGS.has(name.toUpperCase())) fail(`${name} has a meaning of its own, so it cannot be a name.`);
+    },
+    look: (name) => (registers.has(name) ? fail(`${name} is a register, and a number is needed here.`) : undefined),
+  });
   const items = []; // { line, at, size, write }
   let machine = null, speed = null, needed = 0;
-  let at = START, group = '', pictures = null;
+  let at = START, pictures = null;
 
   const attempt = (line, action) => {
     try { action(); } catch (error) {
@@ -170,32 +93,9 @@ export function assemble(source) {
       errors.push({ line, message: error.message });
     }
   };
-  const full = (name, scope) => (name[0] === '.' ? scope + name : name);
-  /** What names stand for, seen from one line. */
-  const view = (scope, here, busy = [], early = false) => ({
-    here,
-    find(short) {
-      const name = full(short, scope);
-      if (labels.has(name)) return labels.get(name);
-      if (registers.has(name)) fail(`${name} is a register, and a number is needed here.`);
-      const entry = numbers.get(name);
-      if (!entry) return fail(early ? `${short} has to be known before this line.` : `There is nothing called ${short}.`);
-      if (busy.includes(name)) fail(`${name} is explained by itself.`);
-      return entry.of(view(entry.scope, entry.here, [...busy, name], early));
-    },
-  });
-  const now = () => view(group, at, [], true); // for what cannot wait until all names are known
-  const register = (name) => { const match = REGISTER.exec(name); return match ? parseInt(match[1], 16) : registers.get(full(name, group)); };
+  const now = () => words.view(at, true); // for what cannot wait until all names are known
+  const register = (name) => { const match = REGISTER.exec(name); return match ? parseInt(match[1], 16) : registers.get(words.full(name)); };
 
-  function take(short, line) {
-    const name = full(short, group);
-    if (REGISTER.test(name)) fail(`${name} is a register, so it cannot be the name of something else.`);
-    if (MEANINGS.has(name.toUpperCase())) fail(`${name} has a meaning of its own, so it cannot be a name.`);
-    if (taken.has(name)) fail(`${name} is already used in line ${taken.get(name)}.`);
-    if (name[0] === '.') fail(`${name} needs a name without a dot before it.`);
-    taken.set(name, line);
-    return name;
-  }
   function operand(list) {
     const [first, second, third] = list;
     if (!first) fail('Something is missing between the commas.');
@@ -218,7 +118,7 @@ export function assemble(source) {
     return fail(`${result} does not fit here. It has to be from ${from} to ${to}.${to === 0xfff ? ' Farther places need LD I, LONG on the XO-CHIP.' : ''}`);
   };
   const add = (line, size, write) => {
-    items.push({ line, at, size, write, scope: group });
+    items.push({ line, at, size, write, names: words.view(at) });
     at += size;
     const room = MACHINES[machine ?? 'xochip'].memory;
     if (at > room) { at -= size; items.pop(); fail(`The program is too large. There is room for ${room - START} bytes.`); }
@@ -300,9 +200,7 @@ export function assemble(source) {
     let list = drawn ? (drawn[1] ? [{ name: drawn[1] }, { sign: ':' }] : []) : tokens(text);
     if (!list.length && !drawn) return;
     if (list[1]?.sign === ':' && list[0].name !== undefined) {
-      const name = take(list[0].name, line);
-      labels.set(name, at);
-      if (list[0].name[0] !== '.') group = name;
+      words.label(list[0].name, line, at);
       pictures = null;
       list = list.slice(2);
     }
@@ -312,10 +210,10 @@ export function assemble(source) {
     const [first, ...rest] = list;
     if (first.name === undefined) fail('A line begins with a name or an instruction.');
     if (rest[0]?.sign === '=') {
-      const name = take(first.name, line);
+      const name = words.take(first.name, line);
       const same = rest.length === 2 && rest[1].name !== undefined ? register(rest[1].name) : undefined;
       if (same !== undefined) registers.set(name, same);
-      else numbers.set(name, { of: expression(rest.slice(1)), here: at, scope: group });
+      else words.number(name, expression(rest.slice(1)), at);
       return;
     }
     const name = first.name.toUpperCase();
@@ -324,15 +222,14 @@ export function assemble(source) {
     else fail(name === 'PIC' ? 'PIC needs a row of dots and the numbers 1 to 3.' : `${first.name} is not an instruction.`);
   }));
 
-  const bytes = new Uint8Array(at - START), lines = new Map(), names = new Map();
-  for (const [name, place] of labels) if (!names.has(place)) names.set(place, name);
+  const bytes = new Uint8Array(at - START), lines = new Map();
   for (const item of items) {
     if (item.size) lines.set(item.at, item.line);
-    attempt(item.line, () => bytes.set(item.write(view(item.scope, item.at)), item.at - START));
+    attempt(item.line, () => bytes.set(item.write(item.names), item.at - START));
   }
-  for (const [name, entry] of numbers) attempt(taken.get(name), () => entry.of(view(entry.scope, entry.here, [name])));
+  words.tryAll(attempt);
   const named = new Map();
   for (const [name, number] of registers) if (!named.has(number)) named.set(number, name.split('.').at(-1));
   errors.sort((a, b) => a.line - b.line);
-  return { bytes, errors, machine, speed, level: needed, lines, names, registers: named };
+  return { bytes, errors, machine, speed, level: needed, lines, names: words.places(), registers: named };
 }
